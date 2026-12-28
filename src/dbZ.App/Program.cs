@@ -5,6 +5,22 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // Görev Zamanlayıcı: pencere açmadan tek işi çalıştırıp çıkar
+        var at = Array.IndexOf(args, "--job");
+        if (at >= 0 && at + 1 < args.Length)
+        {
+            try
+            {
+                var router = new Services.RpcRouter(_ => { }, (_, _, _) => Task.FromResult(false), () => Task.FromResult<string?>(null));
+                Task.Run(() => router.RunJobAsync(args[at + 1])).GetAwaiter().GetResult();
+            }
+            catch
+            {
+                Environment.ExitCode = 1; // ayrıntı jobs.log'da
+            }
+            return;
+        }
+
         ApplicationConfiguration.Initialize();
         var devMode = args.Contains("--dev", StringComparer.OrdinalIgnoreCase);
         Application.Run(new MainForm(devMode));

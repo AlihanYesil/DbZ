@@ -1,3 +1,6 @@
+import { Activity, Clock, GitCompare, Save, Search as SearchIcon } from 'lucide-react'
+import { ToolKind, ToolModal } from './components/Tools'
+import { template } from './lib/tools'
 import React, { useCallback, useEffect, useState } from 'react'
 import {
   ArrowLeftRight,
@@ -89,6 +92,7 @@ export function App() {
   // Araç çubuğunun çalışacağı yer: son tıklanan şema ya da etkin sekme
   const [context, setContext] = useState<{ connectionId: string; database: string; schema?: string } | null>(null)
   const [transferOpen, setTransferOpen] = useState(false)
+  const [tool, setTool] = useState<ToolKind | null>(null)
   const [backupOpen, setBackupOpen] = useState(false)
   const [importOpen, setImportOpen] = useState<{ preset: ImportPreset | null } | null>(null)
   const [saveDialog, setSaveDialog] = useState<{ sql: string; connId: string; db: string; name: string } | null>(null)
@@ -464,19 +468,24 @@ export function App() {
             ? setBackupOpen(true)
             : toast('info', 'Önce bir SQL Server bağlantısı ekleyin'),
       },
+      { id: 'dump', label: 'SQL Yedek', icon: Save, color: 'var(--accent)', title: 'Tüm veritabanını SQL dosyasına yedekle', onClick: () => setTool('dump') },
+      { id: 'monitor', label: 'İzleme', icon: Activity, color: 'var(--err)', title: 'Sunucu oturumları', onClick: () => setTool('monitor') },
+      { id: 'search', label: 'Ara', icon: SearchIcon, color: 'var(--text-muted)', title: 'Veritabanında değer ara', onClick: () => setTool('search') },
+      { id: 'jobs', label: 'Otomasyon', icon: Clock, color: 'var(--warn)', title: 'Zamanlanmış sorgu ve yedekler', onClick: () => setTool('jobs') },
     ],
     [
       { id: 'saved', label: 'Sorgu', icon: FileCode2, color: 'var(--warn)', title: 'Kayıtlı sorgular', onClick: () => setHistoryOpen('saved') },
       { id: 'model', label: 'Model', icon: Network, color: 'var(--warn)', title: 'ER diyagramı', onClick: () => withTarget(openDiagramTab) },
     ],
     [
+      { id: 'sync', label: 'Eşitle', icon: GitCompare, color: 'var(--ok)', title: 'Yapı ve veri eşitleme', onClick: () => setTool('sync') },
       { id: 'transfer', label: 'Transfer', icon: ArrowLeftRight, color: 'var(--ok)', title: 'Veritabanları arası aktarım', onClick: () => setTransferOpen(true) },
       {
         id: 'import',
         label: 'İçe Aktar',
         icon: FileSpreadsheet,
         color: 'var(--ok)',
-        title: "Excel / CSV'den içe aktar",
+        title: 'Excel, CSV, JSON ya da XML dosyasından içe aktar',
         onClick: () =>
           setImportOpen({
             preset:
@@ -737,6 +746,10 @@ export function App() {
                 return (
                   <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <HomeLaunchpad
+                      onToast={toast}
+                      onConnectionsImported={() => {
+                        rpc<ConnectionProfile[]>('connections.list').then(setConnections).catch((e) => toast('error', 'Bağlantılar okunamadı', e.message))
+                      }}
                       connections={connections}
                       history={history}
                       connectedIds={connectedIds}
@@ -765,6 +778,7 @@ export function App() {
                 return (
                   <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <ObjectsTabView
+                      onNew={(kind) => openQueryTab(conn, tab.database, template(conn.engine, kind, tab.schema), { view: 'Yeni view', function: 'Yeni fonksiyon', procedure: 'Yeni prosedür' }[kind])}
                       version={objectsVersion}
                       onMenu={(obj, x, y) => setTableMenuRequest({ conn, database: tab.database, obj, x, y })}
                       connection={conn}
@@ -890,6 +904,20 @@ export function App() {
             setImportOpen(null)
             void refreshHistory()
           }}
+        />
+      )}
+
+      {tool && (
+        <ToolModal
+          tool={tool}
+          connections={connections}
+          initial={
+            activeTab.kind !== 'home' && 'connectionId' in activeTab
+              ? { connectionId: activeTab.connectionId, database: activeTab.database, schema: 'schema' in activeTab ? String(activeTab.schema) : '' }
+              : null
+          }
+          onClose={() => setTool(null)}
+          onOpenQuery={(c, database, sql) => openQueryTab(c, database, sql)}
         />
       )}
 

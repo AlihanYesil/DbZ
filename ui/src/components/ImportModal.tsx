@@ -6,7 +6,8 @@ import { rpc } from '../lib/rpc'
 import { engineLabel } from '../lib/utils'
 import { RowRange, Sheet, sliceSheet } from '../lib/sheetRows'
 import { readXlsxAsync } from '../lib/excelAsync'
-import { Delimiter, readDelimited } from '../lib/delimited'
+import { decodeText, Delimiter, readDelimited } from '../lib/delimited'
+import { readJson, readXml } from '../lib/records'
 import {
   ConvertOptions,
   ImportMode,
@@ -126,8 +127,15 @@ export function ImportModal({
       setSheets([])
       setJobs([])
       const data = await file.arrayBuffer()
+      const base = file.name.replace(/\.[^.]+$/, '')
       const list = (
-        text ? [readDelimited(data, file.name.replace(/\.[^.]+$/, ''), separator || undefined)] : await readXlsxAsync(data)
+        text
+          ? [readDelimited(data, base, separator || undefined)]
+          : /\.json$/i.test(file.name)
+            ? [readJson(decodeText(data), base)]
+            : /\.xml$/i.test(file.name)
+              ? [readXml(decodeText(data), base)]
+              : await readXlsxAsync(data)
       ).filter((s) => s.rows.length > 0)
       if (list.length === 0) throw new Error('Dosyada veri yok.')
       setFileName(file.name)
@@ -403,7 +411,7 @@ export function ImportModal({
       <div className="w-full max-w-[760px] h-[600px] max-h-full flex flex-col rounded-2xl animate-pop overflow-hidden text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
         <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <span className="inline-flex items-center gap-2 text-[14px] font-semibold">
-            <FileSpreadsheet size={16} style={{ color: 'var(--ok)' }} /> İçe Aktar (Excel / CSV)
+            <FileSpreadsheet size={16} style={{ color: 'var(--ok)' }} /> İçe Aktar (Excel / CSV / JSON / XML)
           </span>
           <button type="button" onClick={onClose} disabled={running} title={running ? 'Önce aktarımın bitmesini bekleyin' : 'Kapat'} className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35">
             <X size={15} />
@@ -426,7 +434,7 @@ export function ImportModal({
                   <Loader2 size={13} className="animate-spin" /> Dosya okunuyor…
                 </div>
               )}
-              <input type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt" onChange={(e) => pickFile(e.target.files?.[0])} className={fieldClass} style={fieldStyle} />
+              <input type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt,.json,.xml" onChange={(e) => pickFile(e.target.files?.[0])} className={fieldClass} style={fieldStyle} />
               {textFile && (
                 <label className="block">
                   <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>Alan ayracı</span>

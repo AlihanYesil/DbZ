@@ -1,3 +1,5 @@
+import { BarChart3 } from 'lucide-react'
+import { ResultChart } from './ResultChart'
 import type { DbEngine } from '../types/db'
 import React, { useEffect, useRef, useState } from 'react'
 import { format as formatSql } from 'sql-formatter'
@@ -125,7 +127,7 @@ export function QueryTabView({
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<NamedResult[]>([])
   const [activeResultIdx, setActiveResultIdx] = useState(0)
-  const [resultView, setResultView] = useState<'grid' | 'messages' | 'json'>('grid')
+  const [resultView, setResultView] = useState<'grid' | 'messages' | 'json' | 'chart'>('grid')
   const [maxRows, setMaxRows] = useState(1000)
   const [searchQuery, setSearchQuery] = useState('')
   const [splitPct, setSplitPct] = useState(40)
@@ -749,6 +751,14 @@ export function QueryTabView({
             />
             {result?.columns.length ? (
               <SubTabBtn
+                active={resultView === 'chart'}
+                onClick={() => setResultView('chart')}
+                icon={<BarChart3 size={12.5} />}
+                label="Grafik"
+              />
+            ) : null}
+            {result?.columns.length ? (
+              <SubTabBtn
                 active={resultView === 'json'}
                 onClick={() => setResultView('json')}
                 icon={<Braces size={12.5} />}
@@ -902,6 +912,8 @@ export function QueryTabView({
                 </div>
               )
             })()
+          ) : result && resultView === 'chart' && result.columns.length > 0 ? (
+            <ResultChart key={result.columns.map((c) => c.name).join('|')} result={result} dark={theme === 'dark'} />
           ) : result && resultView === 'json' && result.columns.length > 0 ? (
             <pre
               className="w-full h-full overflow-auto p-4 text-[12px] font-mono-sql m-0 select-text"

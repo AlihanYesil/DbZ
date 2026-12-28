@@ -1,0 +1,54 @@
+// Tüm veritabanının SQL yedeği: tablolar, veriler, sonra anahtarlar, fonksiyonlar ve view'lar.
+import { ConnectionProfile } from '../types/db'
+import { dumpTableSql } from './tableOps'
+import { listObjects, readModule, Endpoint } from './transfer'
+import { quoteIdent } from './utils'
+
+export async function dumpDatabaseSql(
+  conn: ConnectionProfile,
+  database: string,
+  withData: boolean,
+  onProgress: (message: string) => void
+): Promise<{ sql: string; warnings: string[] }> {
+  const e = conn.engine
+  const ep: Endpoint = { connectionId: conn.id, database, engine: e }
+  const objects = await listObjects(ep)
+  const tables = objects.filter((o) => o.kind === 'table')
+  const statement = (sql: string) => (e === 'mssql' ? `${sql.trim()}\nGO` : `${sql.trim().replace(/;$/, '')};`)
+
+  const out: string[] = [`-- ${database} yedeği`]
+  const later: string[] = [] // yabancı anahtar ve trigger'lar veriden sonra
+  const warnings: string[] = []
+
+  if (e === 'mysql') out.push('SET FOREIGN_KEY_CHECKS = 0;')
+  if (e === 'sqlite') out.push('PRAGMA foreign_keys = OFF;')
+  for (const schema of new Set(objects.map((o) => o.schema))) {
+    if (e === 'postgres' && schema !== 'public') out.push(statement(`CREATE SCHEMA IF NOT EXISTS ${quoteIdent(schema, e)}`))
+    if (e === 'mssql' && schema !== 'dbo') out.push(statement(`IF SCHEMA_ID(N'${schema.replace(/'/g, "''")}') IS NULL EXEC(N'CREATE SCHEMA ${quoteIdent(schema, e).replace(/'/g, "''")}')`))
+  }
+
+  for (const [i, table] of tables.entries()) {
+    onProgress(`Tablo ${i + 1} / ${tables.length}: ${table.name}`)
+    out.push(await dumpTableSql({ conn, database, schema: table.schema, name: table.name }, withData, later))
+  }
+  out.push(...later)
+
+  if (e !== 'sqlite') {
+    const order = ['function', 'view', 'matview', 'procedure']
+    const modules = objects.filter((o) => order.includes(o.kind)).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+    for (const o of modules) {
+      onProgress(`${o.kind}: ${o.name}`)
+      try {
+        const m = await readModule(ep, { kind: o.kind, schema: o.schema, name: o.name })
+        out.push(statement(m.create))
+      } catch (error) {
+        warnings.push(`${o.schema}.${o.name}: ${(error as Error).message}`)
+      }
+    }
+  } else {
+    warnings.push("SQLite'ta view'lar yedeğe alınmaz; dosyanın kendisini kopyalamak tam yedektir.")
+  }
+
+  if (e === 'mysql') out.push('SET FOREIGN_KEY_CHECKS = 1;')
+  return { sql: out.join('\n\n') + '\n', warnings }
+}

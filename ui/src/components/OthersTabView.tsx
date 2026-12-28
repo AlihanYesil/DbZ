@@ -1,3 +1,5 @@
+import { editableCode, template } from '../lib/tools'
+import { quoteIdent } from '../lib/utils'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ListTree, Loader2, RefreshCw, Zap } from 'lucide-react'
 import { CellValue, ConnectionProfile, DbEngine } from '../types/db'
@@ -91,6 +93,16 @@ export function OthersTabView({
             {k === 'trigger' ? <Zap size={13} /> : <ListTree size={13} />} {k === 'trigger' ? "Trigger'lar" : "Index'ler"}
           </button>
         ))}
+        {kind === 'trigger' && (
+          <button
+            type="button"
+            onClick={() => onOpenCode('yeni_trigger', template(connection.engine, 'trigger', schema))}
+            className="px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--accent)' }}
+          >
+            + Yeni Trigger
+          </button>
+        )}
         <button type="button" title="Yenile" onClick={() => void load()} className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]">
           <RefreshCw size={13} />
         </button>
@@ -118,7 +130,7 @@ export function OthersTabView({
                 key={i}
                 data-name={String(r[0])}
                 className="cursor-default select-none hover:bg-[var(--bg-hover)]"
-                onDoubleClick={() => (kind === 'trigger' ? onOpenCode(String(r[0]), String(r[3] ?? '')) : onOpenTable(String(r[1])))}
+                onDoubleClick={() => (kind === 'trigger' ? onOpenCode(String(r[0]), editableCode(connection.engine, String(r[3] ?? ''), `DROP TRIGGER IF EXISTS ${quoteIdent(schema, connection.engine)}.${quoteIdent(String(r[0]), connection.engine)}`)) : onOpenTable(String(r[1])))}
               >
                 <td className="px-3 py-1 font-mono-sql">{r[0]}</td>
                 <td className="px-3 py-1 font-mono-sql" style={{ color: 'var(--text-muted)' }}>{r[1]}</td>

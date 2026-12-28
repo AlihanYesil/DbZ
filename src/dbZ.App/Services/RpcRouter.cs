@@ -9,6 +9,7 @@ public sealed class RpcRouter
 {
     private readonly ConnectionStore _store = new();
     private readonly SshTunnels _tunnels = new();
+    private readonly JobStore _jobs = new();
     private readonly PostgresProvider _pg = new();
     private readonly SqlServerProvider _mssql = new();
     private readonly MySqlProvider _mysql = new();
@@ -326,6 +327,22 @@ public sealed class RpcRouter
                 return res;
             }
 
+            case "jobs.list":
+                return _jobs.List();
+
+            case "jobs.save":
+            {
+                var job = p.Deserialize<Job>(JsonOpts) ?? throw new ArgumentException("Geçersiz iş.");
+                return await _jobs.SaveAsync(job);
+            }
+
+            case "jobs.delete":
+                await _jobs.DeleteAsync(RequireString(p, "id"));
+                return new { ok = true };
+
+            case "jobs.run":
+                return new { message = await RunJobAsync(RequireString(p, "id")) };
+
             case "history.list":
                 return _store.GetHistory();
 
@@ -352,6 +369,14 @@ public sealed class RpcRouter
             default:
                 throw new NotSupportedException($"Bilinmeyen komut: {method}");
         }
+    }
+
+    /// <summary>Hem arayüzden hem "dbZ.exe --job id" ile çağrılır.</summary>
+    public async Task<string> RunJobAsync(string id)
+    {
+        var job = _jobs.List().FirstOrDefault(j => j.Id == id) ?? throw new InvalidOperationException("İş bulunamadı.");
+        var conn = await RequireConnectionAsync(job.ConnectionId);
+        return await JobStore.RunAsync(job, conn, GetProvider(conn.Engine));
     }
 
     private static string? GetString(JsonElement el, string name) =>

@@ -18,6 +18,7 @@ export function ObjectsTabView({
   onOpen,
   onMenu,
   version,
+  onNew,
 }: {
   connection: ConnectionProfile
   database: string
@@ -28,6 +29,8 @@ export function ObjectsTabView({
   onMenu: (obj: DbObjectInfo, x: number, y: number) => void
   /** tablo silinince / eklenince artar, liste yenilenir */
   version: number
+  /** yeni view / fonksiyon / prosedür şablonu */
+  onNew: (kind: 'view' | 'function' | 'procedure') => void
 }) {
   const [objects, setObjects] = useState<DbObjectInfo[] | null>(null)
   const [error, setError] = useState('')
@@ -146,6 +149,17 @@ export function ObjectsTabView({
           <ToolButton disabled={!current} onClick={() => current && onOpen(current, 'structure')} icon={<Layers size={13} />}>
             Yapı
           </ToolButton>
+        )}
+        {objectKind === 'view' && (
+          <ToolButton disabled={false} onClick={() => onNew('view')} icon={<Eye size={13} />}>Yeni View</ToolButton>
+        )}
+        {objectKind === 'function' && (
+          <>
+            <ToolButton disabled={false} onClick={() => onNew('function')} icon={<FunctionSquare size={13} />}>Yeni Fonksiyon</ToolButton>
+            {connection.engine !== 'sqlite' && (
+              <ToolButton disabled={false} onClick={() => onNew('procedure')} icon={<FunctionSquare size={13} />}>Yeni Prosedür</ToolButton>
+            )}
+          </>
         )}
         <ToolButton disabled={loading} onClick={() => void load()} icon={<RefreshCw size={13} />}>
           Yenile

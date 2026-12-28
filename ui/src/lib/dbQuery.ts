@@ -2,6 +2,7 @@
 import { CellValue, DbEngine, QueryResult } from '../types/db'
 import { rpc } from './rpc'
 import { quoteIdent, sqlString } from './utils'
+import { editableCode } from './tools'
 
 export async function dbQuery(connectionId: string, database: string, sql: string, maxRows = 5000): Promise<CellValue[][]> {
   const res = await rpc<QueryResult>('query.execute', {
@@ -40,10 +41,11 @@ export async function routineDefinition(
       connectionId,
       database,
       `SELECT pg_get_functiondef(p.oid) || ';' FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-       WHERE n.nspname = ${lit(schema)} AND p.proname = ${lit(name)} AND p.prokind IN ('f', 'p') ORDER BY p.oid`
+       WHERE n.nspname = ${lit(schema)} AND (p.proname = ${lit(name)} OR p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' = ${lit(name)}) AND p.prokind IN ('f', 'p') ORDER BY p.oid`
     )
   }
   const text = rows.map((r) => r[column]).filter(Boolean).join('\n\n')
   if (!text) throw new Error('Kod okunamadı (şifrelenmiş olabilir ya da yetki yok)')
-  return text
+  // Açılan kod olduğu gibi çalıştırılınca güncellesin
+  return editableCode(engine, text, `DROP ${kind === 'procedure' ? 'PROCEDURE' : 'FUNCTION'} IF EXISTS ${full}`)
 }

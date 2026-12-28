@@ -12,6 +12,7 @@ import {
 import { ConnectionProfile, HistoryEntry } from '../types/db'
 import { formatRelativeTime } from '../lib/utils'
 import { EngineBadge, DbzLogo } from './EngineBadge'
+import { ConnectionFiles } from './ConnectionFiles'
 
 interface HomeLaunchpadProps {
   connections: ConnectionProfile[]
@@ -21,6 +22,8 @@ interface HomeLaunchpadProps {
   onOpenQuery: (conn: ConnectionProfile, sql?: string) => void
   onConnect: (conn: ConnectionProfile) => void
   onOpenPalette: () => void
+  onConnectionsImported: () => void
+  onToast: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void
 }
 
 export function HomeLaunchpad({
@@ -31,6 +34,8 @@ export function HomeLaunchpad({
   onOpenQuery,
   onConnect,
   onOpenPalette,
+  onConnectionsImported,
+  onToast,
 }: HomeLaunchpadProps) {
   return (
     <div className="h-full w-full overflow-y-auto bg-dot-grid">
@@ -86,6 +91,7 @@ export function HomeLaunchpad({
             <h2 className="text-[12px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
               Bağlantılarınız ({connections.length})
             </h2>
+            <ConnectionFiles connections={connections} onImported={onConnectionsImported} onToast={onToast} />
           </div>
 
           {connections.length === 0 ? (

@@ -592,7 +592,7 @@ interface Module {
   create: string
 }
 
-async function readModule(src: Endpoint, o: TransferObject): Promise<Module> {
+export async function readModule(src: Endpoint, o: TransferObject): Promise<Module> {
   const e = src.engine
   const label = `${o.kind} ${o.schema}.${o.name}`
   if (e === 'mysql') {

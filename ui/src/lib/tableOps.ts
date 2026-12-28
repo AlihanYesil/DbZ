@@ -108,14 +108,15 @@ async function eachPage(t: TableRef, table: Table, select: string, onPage: (rows
 }
 
 /** Tablonun aynı motorda yeniden kurulabilecek SQL betiği. */
-export async function dumpTableSql(t: TableRef, withData: boolean): Promise<string> {
+/** later verilirse yabancı anahtar ve trigger'lar oraya yazılır (tüm veritabanı yedeği sona koyar). */
+export async function dumpTableSql(t: TableRef, withData: boolean, later?: string[]): Promise<string> {
   const e = t.conn.engine
   const target = qualified(t)
   const out: string[] = [`-- ${t.database}.${t.schema}.${t.name} (${withData ? 'yapı ve veri' : 'yalnızca yapı'})`]
   // SQL Server'da her adım ayrı GO grubudur
-  const add = (sql: string) => {
+  const add = (sql: string, list = out) => {
     const s = sql.trim()
-    out.push(e === 'mssql' ? `${s}\nGO` : `${s.replace(/;$/, '')};`)
+    list.push(e === 'mssql' ? `${s}\nGO` : `${s.replace(/;$/, '')};`)
   }
 
   if (e === 'sqlite') {
@@ -132,7 +133,7 @@ export async function dumpTableSql(t: TableRef, withData: boolean): Promise<stri
         if (rows.length < PAGE) break
       }
     }
-    objects.slice(1).forEach((o) => add(String(o[1])))
+    objects.slice(1).forEach((o) => add(String(o[1]), later))
     return out.join('\n\n') + '\n'
   }
 
@@ -167,9 +168,10 @@ export async function dumpTableSql(t: TableRef, withData: boolean): Promise<stri
     const list = (cols: string[]) => cols.map((c) => quoteIdent(c, e)).join(', ')
     const action = (a: string) => (a === 'RESTRICT' && e === 'mssql' ? 'NO ACTION' : a)
     add(
-      `ALTER TABLE ${target} ADD CONSTRAINT ${quoteIdent(f.name, e)} FOREIGN KEY (${list(f.columns)}) REFERENCES ${quoteIdent(f.refSchema, e)}.${quoteIdent(f.refTable, e)} (${list(f.refColumns)}) ON DELETE ${action(f.onDelete)} ON UPDATE ${action(f.onUpdate)}`
+      `ALTER TABLE ${target} ADD CONSTRAINT ${quoteIdent(f.name, e)} FOREIGN KEY (${list(f.columns)}) REFERENCES ${quoteIdent(f.refSchema, e)}.${quoteIdent(f.refTable, e)} (${list(f.refColumns)}) ON DELETE ${action(f.onDelete)} ON UPDATE ${action(f.onUpdate)}`,
+      later
     )
   }
-  for (const trigger of await readTriggers(ep, t.schema, t.name)) add(trigger)
+  for (const trigger of await readTriggers(ep, t.schema, t.name)) add(trigger, later)
   return out.join('\n\n') + '\n'
 }
