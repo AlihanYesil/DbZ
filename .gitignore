@@ -1,0 +1,17 @@
+# derleme çıktıları
+dist/
+bin/
+obj/
+node_modules/
+tests/.out/
+*.tsbuildinfo
+
+# yerel ayar ve veri
+*.user
+.vs/
+.env*
+*.db
+*.sqlite
+*.mdf
+*.ldf
+*.bak

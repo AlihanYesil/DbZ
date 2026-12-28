@@ -1,0 +1,229 @@
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using dbZ.Services;
+
+namespace dbZ;
+
+public sealed class MainForm : Form
+{
+    private readonly WebView2 _webView;
+    private readonly RpcRouter _router;
+    private readonly bool _devMode;
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaCaptionColor = 35;
+    private const int DwmwaTextColor = 36;
+
+    public MainForm(bool devMode)
+    {
+        _devMode = devMode;
+        Text = "dbZ";
+        Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
+        Size = new Size(1460, 900);
+        MinimumSize = new Size(980, 620);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(12, 14, 19);
+
+        _router = new RpcRouter(
+            onThemeChanged: dark => BeginInvoke(() => ApplyWindowTheme(dark)),
+            saveFileAsync: SaveFileDialogAsync,
+            pickFileAsync: PickDatabaseFileAsync
+        );
+
+        _webView = new WebView2
+        {
+            Dock = DockStyle.Fill,
+            DefaultBackgroundColor = Color.FromArgb(12, 14, 19),
+        };
+        Controls.Add(_webView);
+
+        Load += async (_, _) => await InitWebViewAsync();
+        HandleCreated += (_, _) => ApplyWindowTheme(true);
+    }
+
+    private void ApplyWindowTheme(bool dark)
+    {
+        try
+        {
+            int useDark = dark ? 1 : 0;
+            DwmSetWindowAttribute(Handle, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int));
+
+            // COLORREF is 0x00BBGGRR
+            int captionColor = dark ? 0x00130E0C : 0x00FCFAF8;
+            int textColor = dark ? 0x00F4F1ED : 0x001F1812;
+            DwmSetWindowAttribute(Handle, DwmwaCaptionColor, ref captionColor, sizeof(int));
+            DwmSetWindowAttribute(Handle, DwmwaTextColor, ref textColor, sizeof(int));
+
+            BackColor = dark ? Color.FromArgb(12, 14, 19) : Color.FromArgb(248, 250, 252);
+            _webView.DefaultBackgroundColor = BackColor;
+        }
+        catch { }
+    }
+
+    private Task<string?> PickDatabaseFileAsync()
+    {
+        var tcs = new TaskCompletionSource<string?>();
+        BeginInvoke(() =>
+        {
+            try
+            {
+                using var dlg = new OpenFileDialog
+                {
+                    Title = "SQLite veritabanı seç",
+                    Filter = "SQLite (*.db;*.sqlite;*.sqlite3;*.db3)|*.db;*.sqlite;*.sqlite3;*.db3|Tüm Dosyalar (*.*)|*.*",
+                };
+                tcs.SetResult(dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null);
+            }
+            catch (Exception ex)
+            {
+                tcs.SetException(ex);
+            }
+        });
+        return tcs.Task;
+    }
+
+    private Task<bool> SaveFileDialogAsync(string defaultFileName, string content, string filter)
+    {
+        var tcs = new TaskCompletionSource<bool>();
+        BeginInvoke(() =>
+        {
+            try
+            {
+                using var dlg = new SaveFileDialog
+                {
+                    FileName = defaultFileName,
+                    Filter = filter,
+                    OverwritePrompt = true,
+                };
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    File.WriteAllText(dlg.FileName, content, new UTF8Encoding(false));
+                    tcs.SetResult(true);
+                }
+                else
+                {
+                    tcs.SetResult(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                tcs.SetException(ex);
+            }
+        });
+        return tcs.Task;
+    }
+
+    private async Task InitWebViewAsync()
+    {
+        try
+        {
+            var userDataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "dbZ",
+                "WebView2"
+            );
+            Directory.CreateDirectory(userDataDir);
+
+            var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+            await _webView.EnsureCoreWebView2Async(env);
+
+            var settings = _webView.CoreWebView2.Settings;
+            settings.IsStatusBarEnabled = false;
+            settings.AreDefaultContextMenusEnabled = false;
+            settings.IsZoomControlEnabled = true;
+            settings.AreDevToolsEnabled = _devMode;
+
+            _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+            _webView.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
+
+            if (_devMode)
+            {
+                _webView.CoreWebView2.Navigate("http://localhost:5173");
+                return;
+            }
+
+            var wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+            if (!Directory.Exists(wwwroot))
+            {
+                var fallback = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "ui", "dist"));
+                if (Directory.Exists(fallback)) wwwroot = fallback;
+            }
+
+            if (!Directory.Exists(wwwroot))
+            {
+                _webView.CoreWebView2.NavigateToString("""
+                    <html><body style="background:#0c0e13;color:#e2e8f0;font-family:Segoe UI,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+                    <div style="text-align:center"><h2>dbZ arayüzü derlenmemiş</h2><p>Lütfen <code>ui</code> klasöründe <code>npm run build</code> çalıştırın.</p></div>
+                    </body></html>
+                    """);
+                return;
+            }
+
+            _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                "dbz.local",
+                wwwroot,
+                CoreWebView2HostResourceAccessKind.Allow
+            );
+            _webView.CoreWebView2.Navigate("https://dbz.local/index.html");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"WebView2 başlatılamadı:\n{ex.Message}", "dbZ", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        var raw = e.TryGetWebMessageAsString();
+        if (string.IsNullOrEmpty(raw)) return;
+
+        _ = Task.Run(async () =>
+        {
+            string? id = null;
+            try
+            {
+                using var doc = JsonDocument.Parse(raw);
+                var root = doc.RootElement;
+                id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                var method = root.TryGetProperty("method", out var mEl) ? mEl.GetString() : null;
+                JsonElement? paramsEl = root.TryGetProperty("params", out var pEl) ? pEl.Clone() : null;
+
+                if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(method)) return;
+
+                var data = await _router.DispatchAsync(method, paramsEl);
+                PostResponse(new { id, ok = true, data });
+            }
+            catch (Exception ex)
+            {
+                if (!string.IsNullOrEmpty(id))
+                    PostResponse(new { id, ok = false, error = ex.Message });
+            }
+        });
+    }
+
+    private void PostResponse(object payload)
+    {
+        var json = JsonSerializer.Serialize(payload, JsonOpts);
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(() =>
+        {
+            try
+            {
+                if (!IsDisposed && _webView.CoreWebView2 != null)
+                    _webView.CoreWebView2.PostWebMessageAsString(json);
+            }
+            catch { }
+        });
+    }
+}

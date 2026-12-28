@@ -1,0 +1,7 @@
+// npm test: TypeScript testlerini esbuild ile paketleyip node --test ile çalıştırır
+import { build } from 'esbuild'
+import { spawnSync } from 'node:child_process'
+
+await build({ entryPoints: ['tests/excel.test.ts', 'tests/editableQuery.test.ts'], bundle: true, platform: 'node', format: 'esm', outdir: 'tests/.out', outExtension: { '.js': '.mjs' },
+  banner: { js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);" } })
+process.exit(spawnSync(process.execPath, ['--test', 'tests/.out/excel.test.mjs', 'tests/.out/editableQuery.test.mjs'], { stdio: 'inherit' }).status ?? 1)

@@ -1,0 +1,1415 @@
+import React, { useMemo, useRef, useState, useEffect } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Copy,
+  Eye,
+  KeyRound,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+  Check,
+  Code2,
+  Pencil,
+} from 'lucide-react'
+import { CellValue, ColumnInfo, DbEngine, ResultColumn } from '../types/db'
+import { quoteIdent, tryFormatJson } from '../lib/utils'
+import { toInList } from '../lib/sqlList'
+import { normalizeNumber } from '../lib/values'
+import { readClipboard, rememberCopy } from '../lib/gridClipboard'
+
+interface DataGridProps {
+  columns: ResultColumn[]
+  rows: CellValue[][]
+  tableColumnsMeta?: ColumnInfo[]
+  engine: DbEngine
+  schema?: string
+  table?: string
+  editable?: boolean
+  orderBy?: string | null
+  orderDir?: 'ASC' | 'DESC'
+  onSort?: (colName: string) => void
+  pendingUpdates?: Record<number, Record<string, CellValue>>
+  pendingDeletes?: Set<number>
+  pendingInserts?: Array<Record<string, CellValue>>
+  onEditCell?: (rowIdx: number, colName: string, value: CellValue) => void
+  onEditInsertCell?: (insertIdx: number, colName: string, value: CellValue) => void
+  onRevertCell?: (rowIdx: number, colName: string) => void
+  onRevertInsertCell?: (insertIdx: number, colName: string) => void
+  onToggleDeleteRow?: (rowIdx: number) => void
+  onDeleteInsertRow?: (insertIdx: number) => void
+  onSelectedRowChange?: (sel: { row: number; isInsert: boolean } | null) => void
+  focusNewRowTrigger?: number
+  onAddRow?: () => void
+  onCopyToast?: (msg: string) => void
+  onAppendRows?: (rows: Array<Record<string, CellValue>>) => void
+  searchQuery?: string
+  rowOffset?: number
+}
+
+const DEFAULT_COL_WIDTH = 165
+const ROW_NUM_WIDTH = 52
+const ROW_HEIGHT = 31
+
+export function DataGrid({
+  columns,
+  rows,
+  tableColumnsMeta,
+  engine,
+  schema = 'public',
+  table = 'result',
+  editable = false,
+  orderBy,
+  orderDir,
+  onSort,
+  pendingUpdates = {},
+  pendingDeletes = new Set(),
+  pendingInserts = [],
+  onEditCell,
+  onEditInsertCell,
+  onRevertCell,
+  onRevertInsertCell,
+  onToggleDeleteRow,
+  onDeleteInsertRow,
+  onSelectedRowChange,
+  focusNewRowTrigger = 0,
+  onCopyToast,
+  onAppendRows,
+  searchQuery = '',
+  rowOffset = 0,
+}: DataGridProps) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const cancelledRef = useRef(false)
+  const origBeforeEditRef = useRef<{ existed: boolean; value: CellValue } | null>(null)
+  const [colWidths, setColWidths] = useState<Record<string, number>>({})
+  const [selectedCell, setSelectedCell] = useState<{ row: number; col: number; isInsert?: boolean } | null>(null)
+  const [editing, setEditing] = useState<{ row: number; col: number; isInsert?: boolean; draft: string; isNull: boolean } | null>(null)
+  const [inspector, setInspector] = useState<{ col: ResultColumn; value: CellValue; row: number; isInsert?: boolean; colIdx: number } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col: number; isInsert?: boolean; bulkOnly?: boolean } | null>(null)
+  // Toplu seçim: satırlar görünen sıra numarasıyla, sütunlar indeksle, hücreler (sıra * sütun sayısı + sütun) ile tutulur
+  const [picked, setPicked] = useState<{ kind: 'rows' | 'cols' | 'cells'; set: Set<number> } | null>(null)
+  // Seçili hücrelere toplu değer yazma kutusu
+  const [bulk, setBulk] = useState<{ draft: string; isNull: boolean } | null>(null)
+  const anchorRef = useRef<number | null>(null)
+  const cellAnchorRef = useRef<{ display: number; col: number } | null>(null)
+  // Sürükleyerek hücre seçimi; base: Ctrl ile eklenirken korunan önceki seçim
+  const dragRef = useRef<{ base: Set<number> } | null>(null)
+
+  const pkSet = useMemo(
+    () => new Set((tableColumnsMeta ?? []).filter((c) => c.isPrimaryKey).map((c) => c.name)),
+    [tableColumnsMeta]
+  )
+
+  const filteredRowIndices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return rows.map((_, i) => i)
+    const out: number[] = []
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]
+      for (let j = 0; j < r.length; j++) {
+        const v = r[j]
+        if (v !== null && v !== undefined && String(v).toLowerCase().includes(q)) {
+          out.push(i)
+          break
+        }
+      }
+    }
+    return out
+  }, [rows, searchQuery])
+
+  const totalDisplayRows = pendingInserts.length + filteredRowIndices.length
+
+  const virtualizer = useVirtualizer({
+    count: totalDisplayRows,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 14,
+  })
+
+  // başlık kesilmesin, kısa veriler de gereksiz yer kaplamasın
+  const autoWidths = useMemo(
+    () =>
+      columns.map((col, i) => {
+        if (col.isJson) return 240
+        let longest = 4 // NULL
+        for (let r = 0; r < Math.min(rows.length, 100); r++) longest = Math.max(longest, String(rows[r][i] ?? '').length)
+        return Math.round(Math.max(90, Math.min(320, Math.max(col.name.length * 7.6 + 50, longest * 7.4 + 26))))
+      }),
+    [columns, rows]
+  )
+
+  const getColWidth = (col: ResultColumn) => colWidths[col.name] ?? autoWidths[columns.indexOf(col)] ?? DEFAULT_COL_WIDTH
+
+  const totalWidth = useMemo(
+    () => ROW_NUM_WIDTH + columns.reduce((sum, c) => sum + getColWidth(c), 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [columns, colWidths, autoWidths]
+  )
+
+  useEffect(() => {
+    const close = () => setContextMenu(null)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [])
+
+  // Veri, arama veya sayfa değişince seçim geçersiz olur
+  useEffect(() => {
+    setPicked(null)
+    anchorRef.current = null
+    cellAnchorRef.current = null
+  }, [rows, columns, searchQuery, pendingInserts.length])
+
+  // Seçim değişince yazılmakta olan toplu değer iptal olur
+  useEffect(() => setBulk(null), [picked])
+
+  useEffect(() => {
+    const stop = () => (dragRef.current = null)
+    window.addEventListener('mouseup', stop)
+    return () => window.removeEventListener('mouseup', stop)
+  }, [])
+
+  // Scroll to bottom & focus first editable column when a new row is added
+  useEffect(() => {
+    if (focusNewRowTrigger <= 0 || columns.length === 0 || pendingInserts.length === 0) return
+    const newInsertIdx = pendingInserts.length - 1
+    const displayIdx = filteredRowIndices.length + newInsertIdx
+    virtualizer.scrollToIndex(displayIdx, { align: 'end' })
+    const firstEditableIdx = Math.max(
+      0,
+      columns.findIndex((c) => {
+        const meta = tableColumnsMeta?.find((m) => m.name === c.name)
+        return !meta?.isIdentity
+      })
+    )
+    setTimeout(() => {
+      virtualizer.scrollToIndex(displayIdx, { align: 'end' })
+      setSelectedCell({ row: newInsertIdx, col: firstEditableIdx, isInsert: true })
+      cancelledRef.current = false
+      origBeforeEditRef.current = { existed: false, value: null }
+      setEditing({ row: newInsertIdx, col: firstEditableIdx, isInsert: true, draft: '', isNull: true })
+    }, 30)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNewRowTrigger])
+
+  // Report active row to parent toolbar (for Delete Row button)
+  useEffect(() => {
+    if (picked?.kind === 'rows' && picked.set.size === 1) {
+      const [display] = picked.set
+      onSelectedRowChange?.(rowRef(display))
+      return
+    }
+    onSelectedRowChange?.(
+      selectedCell ? { row: selectedCell.row, isInsert: Boolean(selectedCell.isInsert) } : null
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCell, picked, onSelectedRowChange])
+
+  const startResize = (e: React.MouseEvent, col: ResultColumn) => {
+    e.stopPropagation()
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = getColWidth(col)
+    const onMove = (ev: MouseEvent) => {
+      const w = Math.max(70, Math.min(640, startW + (ev.clientX - startX)))
+      setColWidths((prev) => ({ ...prev, [col.name]: w }))
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
+  const getEffectiveValue = (rowIdx: number, colIdx: number, isInsert: boolean): { value: CellValue; modified: boolean } => {
+    const colName = columns[colIdx].name
+    if (isInsert) {
+      const ins = pendingInserts[rowIdx]
+      const val = ins && colName in ins ? ins[colName] : null
+      return { value: val ?? null, modified: true }
+    }
+    const upd = pendingUpdates[rowIdx]
+    if (upd && colName in upd) {
+      return { value: upd[colName], modified: true }
+    }
+    return { value: rows[rowIdx]?.[colIdx] ?? null, modified: false }
+  }
+
+  const coerceDraft = (col: ResultColumn, draft: string, isNull: boolean): CellValue => {
+    if (isNull) return null
+    // boş bırakılan sayı / tarih / mantıksal alan NULL'dır ('' SQL'de hata veya 1900-01-01 olur)
+    if (draft.trim() === '' && (col.isNumeric || col.isDate || col.isBoolean)) return null
+    if (col.isNumeric) draft = normalizeNumber(draft)
+    if (col.isBoolean) {
+      const l = draft.trim().toLowerCase()
+      return l === 'true' || l === '1' || l === 't' || l === 'yes'
+    }
+    if (
+      col.isNumeric &&
+      draft.trim() !== '' &&
+      !isNaN(Number(draft)) &&
+      Math.abs(Number(draft)) < 9007199254740991
+    ) {
+      return Number(draft)
+    }
+    return draft
+  }
+
+  const beginEdit = (rowIdx: number, colIdx: number, isInsert: boolean) => {
+    if (!editable) return
+    cancelledRef.current = false
+    const colName = columns[colIdx].name
+    const existed = isInsert
+      ? Boolean(pendingInserts[rowIdx] && colName in pendingInserts[rowIdx])
+      : Boolean(pendingUpdates[rowIdx] && colName in pendingUpdates[rowIdx])
+    const { value } = getEffectiveValue(rowIdx, colIdx, isInsert)
+    origBeforeEditRef.current = { existed, value }
+    setSelectedCell({ row: rowIdx, col: colIdx, isInsert })
+    setEditing({
+      row: rowIdx,
+      col: colIdx,
+      isInsert,
+      draft: value === null || value === undefined ? '' : String(value),
+      isNull: value === null || value === undefined,
+    })
+  }
+
+  const cancelEdit = () => {
+    cancelledRef.current = true
+    if (editing && origBeforeEditRef.current) {
+      const colName = columns[editing.col].name
+      const snap = origBeforeEditRef.current
+      if (editing.isInsert) {
+        if (!snap.existed) onRevertInsertCell?.(editing.row, colName)
+        else onEditInsertCell?.(editing.row, colName, snap.value)
+      } else {
+        if (!snap.existed) onRevertCell?.(editing.row, colName)
+        else onEditCell?.(editing.row, colName, snap.value)
+      }
+    }
+    origBeforeEditRef.current = null
+    setEditing(null)
+  }
+
+  const commitEdit = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false
+      return
+    }
+    if (!editing) return
+    const col = columns[editing.col]
+    const snap = origBeforeEditRef.current
+    const finalVal = coerceDraft(col, editing.draft, editing.isNull)
+    const unchanged = snap && snap.value === finalVal
+
+    if (!unchanged) {
+      if (editing.isInsert) onEditInsertCell?.(editing.row, col.name, finalVal)
+      else onEditCell?.(editing.row, col.name, finalVal)
+    }
+    origBeforeEditRef.current = null
+    setEditing(null)
+  }
+
+  const stageLiveValue = (rowIdx: number, colIdx: number, isInsert: boolean, draft: string, isNull: boolean) => {
+    const col = columns[colIdx]
+    const finalVal = coerceDraft(col, draft, isNull)
+    if (isInsert) onEditInsertCell?.(rowIdx, col.name, finalVal)
+    else onEditCell?.(rowIdx, col.name, finalVal)
+  }
+
+  const handleGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (editing) return
+    const mod = e.ctrlKey || e.metaKey
+
+    if (e.key === 'Escape' && (contextMenu || inspector)) {
+      e.preventDefault()
+      setContextMenu(null)
+      setInspector(null)
+      return
+    }
+
+    if (mod && e.key.toLowerCase() === 'a') {
+      e.preventDefault()
+      selectAll()
+      return
+    }
+    if (picked) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setPicked(null)
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'c') {
+        e.preventDefault()
+        copySelection()
+        return
+      }
+      // Navicat gibi: seçim varken yazmaya başlamak (ya da Enter / F2) toplu güncellemeyi açar
+      const typed = e.key.length === 1 && (!mod || e.getModifierState('AltGraph'))
+      if (editable && (typed || e.key === 'Enter' || e.key === 'F2')) {
+        e.preventDefault()
+        openBulkEdit(typed ? e.key : '')
+        return
+      }
+    }
+    if (!selectedCell) return
+
+    if (e.key === 'Escape') {
+      const col = columns[selectedCell.col]
+      if (!col) return
+      if (selectedCell.isInsert) {
+        const ins = pendingInserts[selectedCell.row]
+        if (ins && col.name in ins) {
+          e.preventDefault()
+          onRevertInsertCell?.(selectedCell.row, col.name)
+        }
+      } else {
+        const upd = pendingUpdates[selectedCell.row]
+        if (upd && col.name in upd) {
+          e.preventDefault()
+          onRevertCell?.(selectedCell.row, col.name)
+        }
+      }
+      return
+    }
+
+    if (e.key === 'Enter' && editable) {
+      e.preventDefault()
+      beginEdit(selectedCell.row, selectedCell.col, Boolean(selectedCell.isInsert))
+      return
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+      const winSel = window.getSelection()?.toString() ?? ''
+      if (!winSel) {
+        const { value } = getEffectiveValue(selectedCell.row, selectedCell.col, Boolean(selectedCell.isInsert))
+        const cellText = value === null || value === undefined ? 'NULL' : String(value)
+        rememberCopy(cellText, { columns: [columns[selectedCell.col].name], rows: [[value]] })
+        copyText(cellText, 'Hücre değeri')
+      }
+    }
+  }
+
+  const copyText = (text: string, label: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {})
+    onCopyToast?.(`${label} panoya kopyalandı`)
+  }
+
+  function rowRef(display: number) {
+    const isInsert = display >= filteredRowIndices.length
+    return { row: isInsert ? display - filteredRowIndices.length : filteredRowIndices[display], isInsert }
+  }
+
+  // Tıklama: tekli, Ctrl: ekle/çıkar, Shift: aralık
+  const pick = (kind: 'rows' | 'cols', index: number, e: React.MouseEvent) => {
+    window.getSelection()?.removeAllRanges()
+    setSelectedCell(null)
+    const same = picked?.kind === kind ? picked.set : null
+    let set: Set<number>
+    if (e.shiftKey && same && anchorRef.current !== null) {
+      set = new Set(e.ctrlKey || e.metaKey ? same : [])
+      const from = Math.min(anchorRef.current, index)
+      const to = Math.max(anchorRef.current, index)
+      for (let i = from; i <= to; i++) set.add(i)
+    } else {
+      anchorRef.current = index
+      if (e.ctrlKey || e.metaKey) {
+        set = new Set(same ?? [])
+        if (set.has(index)) set.delete(index)
+        else set.add(index)
+      } else {
+        set = new Set(same?.size === 1 && same.has(index) ? [] : [index])
+      }
+    }
+    setPicked(set.size > 0 ? { kind, set } : null)
+  }
+
+  const selectAll = () => {
+    window.getSelection()?.removeAllRanges()
+    setSelectedCell(null)
+    setPicked(
+      picked?.kind === 'rows' && picked.set.size === totalDisplayRows
+        ? null
+        : { kind: 'rows', set: new Set(Array.from({ length: totalDisplayRows }, (_, i) => i)) }
+    )
+  }
+
+  const cellKey = (display: number, col: number) => display * columns.length + col
+
+  const rectKeys = (a: { display: number; col: number }, b: { display: number; col: number }, base: Set<number>) => {
+    const set = new Set(base)
+    for (let d = Math.min(a.display, b.display); d <= Math.max(a.display, b.display); d++) {
+      for (let c = Math.min(a.col, b.col); c <= Math.max(a.col, b.col); c++) set.add(cellKey(d, c))
+    }
+    return set
+  }
+
+  // Tıklama: tek hücre, sürükleme / Shift: dikdörtgen aralık, Ctrl: ekle / çıkar
+  const startCellSelect = (display: number, col: number, e: React.MouseEvent) => {
+    if (e.button !== 0) return
+    window.getSelection()?.removeAllRanges()
+    const here = { display, col }
+    const { row, isInsert } = rowRef(display)
+    const current = new Set(picked?.kind === 'cells' ? picked.set : [])
+    if (!picked && selectedCell) {
+      const d = selectedCell.isInsert
+        ? filteredRowIndices.length + selectedCell.row
+        : filteredRowIndices.indexOf(selectedCell.row)
+      if ((e.ctrlKey || e.metaKey) && d >= 0) current.add(cellKey(d, selectedCell.col))
+      if (e.shiftKey && d >= 0) cellAnchorRef.current = { display: d, col: selectedCell.col }
+    }
+
+    if (e.shiftKey && cellAnchorRef.current) {
+      const base = e.ctrlKey || e.metaKey ? current : new Set<number>()
+      setPicked({ kind: 'cells', set: rectKeys(cellAnchorRef.current, here, base) })
+      return
+    }
+
+    cellAnchorRef.current = here
+    if (e.ctrlKey || e.metaKey) {
+      const key = cellKey(display, col)
+      if (current.has(key)) {
+        current.delete(key)
+        setPicked(current.size > 0 ? { kind: 'cells', set: current } : null)
+        setSelectedCell(null)
+        return
+      }
+      dragRef.current = { base: current }
+      setPicked({ kind: 'cells', set: new Set(current).add(key) })
+    } else {
+      dragRef.current = { base: new Set() }
+      setPicked(null)
+    }
+    setSelectedCell({ row, col, isInsert })
+  }
+
+  const dragOverCell = (display: number, col: number, e: React.MouseEvent) => {
+    const drag = dragRef.current
+    const anchor = cellAnchorRef.current
+    if (!drag || !anchor || !(e.buttons & 1)) return
+    if (!picked && anchor.display === display && anchor.col === col) return
+    setPicked({ kind: 'cells', set: rectKeys(anchor, { display, col }, drag.base) })
+  }
+
+  // Seçim, satır satır (görünen sırada) sütun indeksleri olarak
+  const selectionLines = (): { display: number; cols: number[] }[] => {
+    if (!picked) return []
+    const sorted = [...picked.set].sort((a, b) => a - b)
+    const allCols = columns.map((_, i) => i)
+    if (picked.kind === 'rows') return sorted.map((display) => ({ display, cols: allCols }))
+    if (picked.kind === 'cols') {
+      return Array.from({ length: totalDisplayRows }, (_, display) => ({ display, cols: sorted }))
+    }
+    const lines: { display: number; cols: number[] }[] = []
+    for (const key of sorted) {
+      const display = Math.floor(key / columns.length)
+      if (lines[lines.length - 1]?.display !== display) lines.push({ display, cols: [] })
+      lines[lines.length - 1].cols.push(key % columns.length)
+    }
+    return lines
+  }
+
+  const valueAt = (display: number, colIdx: number): CellValue => {
+    const { row, isInsert } = rowRef(display)
+    return getEffectiveValue(row, colIdx, isInsert).value
+  }
+
+  const asText = (v: CellValue) => (v === null || v === undefined ? 'NULL' : String(v))
+
+  const columnValues = (colIdx: number) =>
+    selectionLines()
+      .filter((l) => picked?.kind !== 'cells' || l.cols.includes(colIdx))
+      .map((l) => valueAt(l.display, colIdx))
+      .filter((v) => v !== null && v !== undefined)
+
+  // Tek sütun -> "a, b, c"; çok sütun -> Excel'e yapışan sekmeli metin
+  const copySelection = (mode: 'auto' | 'comma' = 'auto') => {
+    const lines = selectionLines()
+    if (lines.length === 0) return
+    if (singleCol !== null) {
+      const values = columnValues(singleCol)
+      const joined = values.map(String).join(', ')
+      rememberCopy(joined, {
+        columns: [columns[singleCol].name],
+        rows: lines.map((l) => [valueAt(l.display, singleCol)]),
+      })
+      copyText(joined, `${values.length} değer`)
+      return
+    }
+    const sep = mode === 'comma' ? ', ' : '\t'
+    const text = lines.map((l) => l.cols.map((c) => asText(valueAt(l.display, c))).join(sep)).join('\n')
+    rememberCopy(text, {
+      columns: lines[0].cols.map((c) => columns[c].name),
+      rows: lines.map((l) => l.cols.map((c) => valueAt(l.display, c))),
+    })
+    copyText(text, `${lines.length} satır`)
+  }
+
+  const copyInList = (colIdx: number) => {
+    copyText(toInList(columnValues(colIdx), columns[colIdx], engine), 'IN listesi')
+  }
+
+  const isPicked = (display: number, colIdx: number) =>
+    picked !== null &&
+    picked.set.has(picked.kind === 'rows' ? display : picked.kind === 'cols' ? colIdx : cellKey(display, colIdx))
+
+  const openBulkMenu = (kind: 'rows' | 'cols', index: number, e: React.MouseEvent) => {
+    e.preventDefault()
+    if (!(picked?.kind === kind && picked.set.has(index))) pick(kind, index, e)
+    setContextMenu({ x: e.clientX, y: e.clientY, row: 0, col: kind === 'cols' ? index : 0, bulkOnly: true })
+  }
+
+  // Seçim tek bir sütundaysa o sütunun indeksi
+  const singleCol = (() => {
+    if (!picked || picked.kind === 'rows') return null
+    const cols = new Set([...picked.set].map((k) => (picked.kind === 'cells' ? k % columns.length : k)))
+    return cols.size === 1 ? [...cols][0] : null
+  })()
+
+  // Ctrl+V: panodaki satırları seçili satır / hücrelere yazar (kaydedilene kadar bekleyen değişiklik).
+  // Panoda seçimden fazla satır varsa aşağı doğru devam eder, sondaki yeni satırlardan taşanlar eklenir;
+  // seçim daha büyükse panodaki satırlar tekrarlanır.
+  const pasteText = (text: string, anchor: { display: number; col: number } | null) => {
+    const clip = readClipboard(text)
+    if (!editable || clip.rows.length === 0) return
+    const width = clip.rows[0].length
+    const allCols = columns.map((_, i) => i)
+
+    let lines = selectionLines()
+    if (lines.length === 0) {
+      if (!anchor) return
+      // tam satır kopyalandıysa hangi hücrede olursa olsun ilk sütundan başla
+      const start = width === columns.length ? 0 : anchor.col
+      lines = [{ display: anchor.display, cols: allCols.slice(start, start + width) }]
+    }
+
+    const identity = new Set((tableColumnsMeta ?? []).filter((c) => c.isIdentity).map((c) => c.name))
+    const readOnlyCol = (c: number) => identity.has(columns[c].name) || columns[c].dataType === 'timestamp'
+
+    // j: satırdaki kaçıncı hedef sütun
+    const sourceValue = (source: CellValue[], col: number, j: number, wholeRow: boolean): CellValue | undefined => {
+      if (wholeRow && clip.columns.length === columns.length) {
+        const byName = clip.columns.indexOf(columns[col].name)
+        if (byName >= 0) return source[byName]
+      }
+      return source.length === 1 ? source[0] : source[j]
+    }
+
+    const toValue = (v: CellValue, col: number): CellValue =>
+      typeof v === 'string' && clip.columns.length === 0 ? coerceDraft(columns[col], v, false) : v
+
+    const last = lines[lines.length - 1]
+    const total = Math.max(lines.length, clip.rows.length)
+    const appended: Array<Record<string, CellValue>> = []
+    let written = 0
+
+    for (let i = 0; i < total; i++) {
+      const line = i < lines.length ? lines[i] : { display: last.display + (i - lines.length + 1), cols: last.cols }
+      const source = clip.rows[i % clip.rows.length]
+      const wholeRow = line.cols.length === columns.length
+      const values: Array<[number, CellValue]> = []
+      line.cols.forEach((col, j) => {
+        const v = sourceValue(source, col, j, wholeRow)
+        if (v !== undefined && !readOnlyCol(col)) values.push([col, toValue(v, col)])
+      })
+
+      if (line.display >= totalDisplayRows) {
+        // tabloda sığmayan satırlar yalnızca yeni satır bölümünün devamına eklenir
+        if (!rowRef(last.display).isInsert || !onAppendRows) break
+        appended.push(Object.fromEntries(values.map(([col, v]) => [columns[col].name, v])))
+      } else {
+        const { row, isInsert } = rowRef(line.display)
+        if (!isInsert && pendingDeletes.has(row)) continue
+        for (const [col, v] of values) {
+          if (isInsert) onEditInsertCell?.(row, columns[col].name, v)
+          else onEditCell?.(row, columns[col].name, v)
+        }
+      }
+      written++
+    }
+
+    if (appended.length) onAppendRows?.(appended)
+    const skipped = total - written
+    onCopyToast?.(`${written} satıra yapıştırıldı${skipped > 0 ? `, ${skipped} satır sığmadı` : ''}`)
+  }
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    if (editing || !editable) return
+    const text = e.clipboardData.getData('text')
+    if (!text) return
+    e.preventDefault()
+    let anchor: { display: number; col: number } | null = null
+    if (selectedCell) {
+      const display = selectedCell.isInsert
+        ? filteredRowIndices.length + selectedCell.row
+        : filteredRowIndices.indexOf(selectedCell.row)
+      if (display >= 0) anchor = { display, col: selectedCell.col }
+    }
+    pasteText(text, anchor)
+  }
+
+  // Toplu yazma: seçili tüm hücrelere aynı değer (ya da NULL); seçim yoksa yalnızca `single` hücresi
+  const nullCount = picked ? selectionLines().reduce((n, l) => n + l.cols.length, 0) : 1
+  const writeCells = (draft: string, isNull: boolean, single?: { row: number; col: number; isInsert: boolean }) => {
+    const targets = picked
+      ? selectionLines().flatMap((l) => l.cols.map((col) => ({ ...rowRef(l.display), col })))
+      : single
+      ? [single]
+      : []
+    let written = 0
+    let skipped = 0
+    for (const t of targets) {
+      if (!t.isInsert && pendingDeletes.has(t.row)) continue
+      const column = columns[t.col]
+      const meta = tableColumnsMeta?.find((m) => m.name === column.name)
+      const value = coerceDraft(column, draft, isNull)
+      // kaydederken hata verecek ya da sessizce yanlış yazılacak hücreler atlanır
+      const invalid =
+        meta?.isIdentity ||
+        column.dataType === 'timestamp' ||
+        (value === null && meta?.isNullable === false) ||
+        (targets.length > 1 && meta?.isPrimaryKey) ||
+        (value !== null && column.isNumeric && !Number.isFinite(Number(value))) ||
+        (value !== null && column.isBoolean && !/^(true|false|1|0|t|f|yes|no)$/i.test(draft.trim()))
+      if (invalid) {
+        skipped++
+        continue
+      }
+      if (t.isInsert) onEditInsertCell?.(t.row, column.name, value)
+      else onEditCell?.(t.row, column.name, value)
+      written++
+    }
+    if (skipped > 0) onCopyToast?.(`${written} hücre değişti, ${skipped} hücre sütun türüne uymadığı için atlandı`)
+  }
+
+  const openBulkEdit = (draft = '') => setBulk({ draft, isNull: false })
+
+  const closeBulkEdit = () => {
+    setBulk(null)
+    scrollRef.current?.focus()
+  }
+
+  const applyBulkEdit = () => {
+    if (!bulk) return
+    writeCells(bulk.draft, bulk.isNull)
+    closeBulkEdit()
+  }
+
+  const copyRowAsJson = (rowIdx: number, isInsert: boolean) => {
+    const obj: Record<string, CellValue> = {}
+    columns.forEach((c, ci) => {
+      obj[c.name] = getEffectiveValue(rowIdx, ci, isInsert).value
+    })
+    copyText(JSON.stringify(obj, null, 2), 'JSON satırı')
+  }
+
+  const copyRowAsInsert = (rowIdx: number, isInsert: boolean) => {
+    const full = `${quoteIdent(schema, engine)}.${quoteIdent(table, engine)}`
+    const cols = columns.map((c) => quoteIdent(c.name, engine)).join(', ')
+    const vals = columns
+      .map((_, ci) => {
+        const v = getEffectiveValue(rowIdx, ci, isInsert).value
+        if (v === null || v === undefined) return 'NULL'
+        if (typeof v === 'boolean') return engine === 'mssql' ? (v ? '1' : '0') : v ? 'TRUE' : 'FALSE'
+        if (typeof v === 'number') return String(v)
+        return `'${String(v).replace(/'/g, "''")}'`
+      })
+      .join(', ')
+    copyText(`INSERT INTO ${full} (${cols}) VALUES (${vals});`, 'INSERT SQL')
+  }
+
+  if (columns.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-full text-sm" style={{ color: 'var(--text-muted)' }}>
+        Görüntülenecek sütun yok.
+      </div>
+    )
+  }
+
+  return (
+    <div className="relative flex w-full h-full overflow-hidden">
+      {/* Main virtualized scroll grid */}
+      <div
+        ref={scrollRef}
+        tabIndex={0}
+        onKeyDown={handleGridKeyDown}
+        onPaste={handlePaste}
+        className="flex-1 overflow-auto outline-none"
+        style={{ background: 'var(--bg-surface)' }}
+      >
+        <div style={{ width: totalWidth, minWidth: '100%', position: 'relative' }}>
+          {/* Sticky Header */}
+          <div
+            className="sticky top-0 z-20 flex items-stretch border-b"
+            style={{
+              background: 'var(--bg-elevated)',
+              borderColor: 'var(--border-strong)',
+              height: 34,
+            }}
+          >
+            <div
+              className="sticky left-0 z-30 flex items-center justify-center text-[11px] font-medium border-r shrink-0 cursor-pointer select-none hover:brightness-125"
+              title="Tümünü seç (Ctrl+A)"
+              onClick={selectAll}
+              style={{
+                width: ROW_NUM_WIDTH,
+                background: 'var(--bg-elevated)',
+                borderColor: 'var(--border)',
+                color: 'var(--text-dim)',
+              }}
+            >
+              #
+            </div>
+            {columns.map((col, colIdx) => {
+              const w = getColWidth(col)
+              const sorted = orderBy === col.name
+              const isPk = pkSet.has(col.name)
+              return (
+                <div
+                  key={col.name}
+                  className="relative flex items-center gap-1.5 px-2.5 border-r shrink-0 group transition-colors hover:bg-[var(--bg-hover)] cursor-pointer select-none"
+                  style={{
+                    width: w,
+                    borderColor: 'var(--border)',
+                    background: picked?.kind === 'cols' && picked.set.has(colIdx) ? 'var(--accent-soft)' : undefined,
+                  }}
+                  title="Sütunu seç (Ctrl / Shift ile çoklu)"
+                  onClick={(e) => pick('cols', colIdx, e)}
+                  onContextMenu={(e) => openBulkMenu('cols', colIdx, e)}
+                >
+                  {isPk && (
+                    <KeyRound size={11} className="shrink-0" style={{ color: 'var(--warn)' }} />
+                  )}
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <div className="flex items-center gap-1">
+                      <span
+                        className="truncate text-[12px] font-semibold"
+                        style={{ color: sorted ? 'var(--accent)' : 'var(--text)' }}
+                      >
+                        {col.name}
+                      </span>
+                    </div>
+                    <div
+                      className="truncate text-[10px] font-mono-sql leading-none mt-0.5"
+                      style={{ color: 'var(--text-dim)' }}
+                    >
+                      {col.dataType}
+                    </div>
+                  </div>
+                  {onSort && (
+                    <button
+                      type="button"
+                      title="Sırala"
+                      className={`shrink-0 p-0.5 rounded hover:bg-[var(--bg-hover)] group-hover:opacity-100 ${sorted ? '' : 'opacity-0'}`}
+                      style={{ color: sorted ? 'var(--accent)' : 'var(--text-muted)' }}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onSort(col.name)
+                      }}
+                    >
+                      {!sorted ? <ArrowUpDown size={11} /> : orderDir === 'DESC' ? <ArrowDown size={11} /> : <ArrowUp size={11} />}
+                    </button>
+                  )}
+                  {/* Resize handle */}
+                  <div
+                    className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-[var(--accent)] opacity-0 group-hover:opacity-70 transition-opacity"
+                    onMouseDown={(e) => startResize(e, col)}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Virtualized Rows Container */}
+          <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+            {virtualizer.getVirtualItems().map((vRow) => {
+              const isInsert = vRow.index >= filteredRowIndices.length
+              const dataIdx = isInsert
+                ? vRow.index - filteredRowIndices.length
+                : filteredRowIndices[vRow.index]
+              const isDeleted = !isInsert && pendingDeletes.has(dataIdx)
+
+              return (
+                <div
+                  key={vRow.key}
+                  className="absolute left-0 right-0 flex items-stretch border-b"
+                  style={{
+                    top: vRow.start,
+                    height: ROW_HEIGHT,
+                    borderColor: 'var(--border)',
+                    background: isInsert
+                      ? 'rgba(16, 185, 129, 0.10)'
+                      : isDeleted
+                      ? 'rgba(239, 68, 68, 0.10)'
+                      : vRow.index % 2 === 1
+                      ? 'var(--bg-row-alt)'
+                      : 'transparent',
+                    opacity: isDeleted ? 0.65 : 1,
+                    textDecoration: isDeleted ? 'line-through' : 'none',
+                  }}
+                >
+                  {/* Sticky row number */}
+                  <div
+                    className="sticky left-0 z-10 flex items-center justify-center text-[11px] tabular-nums border-r shrink-0 cursor-pointer select-none hover:brightness-125"
+                    title="Satırı seç (Ctrl / Shift ile çoklu)"
+                    onClick={(e) => pick('rows', vRow.index, e)}
+                    onContextMenu={(e) => openBulkMenu('rows', vRow.index, e)}
+                    style={{
+                      width: ROW_NUM_WIDTH,
+                      background: isInsert
+                        ? 'rgba(16, 185, 129, 0.16)'
+                        : isDeleted
+                        ? 'rgba(239, 68, 68, 0.16)'
+                        : 'var(--bg-sidebar)',
+                      borderColor: 'var(--border)',
+                      color: isInsert ? 'var(--ok)' : isDeleted ? 'var(--err)' : 'var(--text-dim)',
+                      ...(picked?.kind === 'rows' && picked.set.has(vRow.index)
+                        ? { background: 'var(--accent-solid)', color: '#fff' }
+                        : null),
+                    }}
+                  >
+                    {isInsert ? (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold">
+                        <Plus size={10} /> YENİ
+                      </span>
+                    ) : (
+                      rowOffset + dataIdx + 1
+                    )}
+                  </div>
+
+                  {/* Cells */}
+                  {columns.map((col, colIdx) => {
+                    const w = getColWidth(col)
+                    const { value, modified } = getEffectiveValue(dataIdx, colIdx, isInsert)
+                    const isSelected =
+                      selectedCell?.row === dataIdx &&
+                      selectedCell?.col === colIdx &&
+                      Boolean(selectedCell?.isInsert) === isInsert
+                    const isEditing =
+                      editing?.row === dataIdx &&
+                      editing?.col === colIdx &&
+                      Boolean(editing?.isInsert) === isInsert
+
+                    const isNull = value === null || value === undefined
+
+                    return (
+                      <div
+                        key={col.name}
+                        className="relative flex items-center px-2.5 border-r shrink-0 overflow-hidden text-[12px] font-mono-sql select-none cursor-default"
+                        style={{
+                          width: w,
+                          borderColor: 'var(--border)',
+                          background: isPicked(vRow.index, colIdx)
+                            ? 'var(--accent-soft)'
+                            : !isInsert && modified
+                            ? 'rgba(245, 158, 11, 0.13)'
+                            : undefined,
+                          boxShadow: isSelected ? 'inset 0 0 0 1.5px var(--accent)' : undefined,
+                          justifyContent: col.isNumeric && !isNull ? 'flex-end' : 'flex-start',
+                        }}
+                        onMouseDown={(e) => {
+                          if (!isEditing) startCellSelect(vRow.index, colIdx, e)
+                        }}
+                        onMouseEnter={(e) => dragOverCell(vRow.index, colIdx, e)}
+                        onDoubleClick={() => {
+                          if (isEditing) return
+                          setPicked(null)
+                          if (editable) beginEdit(dataIdx, colIdx, isInsert)
+                          else setInspector({ col, value, row: dataIdx, isInsert, colIdx })
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          if (!isPicked(vRow.index, colIdx)) setPicked(null)
+                          setSelectedCell({ row: dataIdx, col: colIdx, isInsert })
+                          setContextMenu({ x: e.clientX, y: e.clientY, row: dataIdx, col: colIdx, isInsert })
+                        }}
+                      >
+                        {isEditing ? (
+                          <div className="flex items-center gap-1 w-full h-full">
+                            <input
+                              autoFocus
+                              onFocus={(e) => e.currentTarget.select()}
+                              className="w-full h-[23px] px-1.5 rounded text-[12px] font-mono-sql outline-none cursor-text"
+                              style={{
+                                background: 'var(--bg-app)',
+                                color: 'var(--text)',
+                                border: '1px solid var(--accent)',
+                              }}
+                              value={editing.isNull ? '' : editing.draft}
+                              placeholder={editing.isNull ? 'NULL' : ''}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setEditing({ ...editing, draft: val, isNull: false })
+                                stageLiveValue(editing.row, editing.col, Boolean(editing.isInsert), val, false)
+                              }}
+                              onKeyDown={(e) => {
+                                e.stopPropagation()
+                                if (e.key === 'Enter') {
+                                  e.preventDefault()
+                                  commitEdit()
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault()
+                                  cancelEdit()
+                                } else if (e.key === 'Tab') {
+                                  e.preventDefault()
+                                  const nextCol = e.shiftKey ? editing.col - 1 : editing.col + 1
+                                  const r = editing.row
+                                  const ins = Boolean(editing.isInsert)
+                                  commitEdit()
+                                  if (nextCol >= 0 && nextCol < columns.length) {
+                                    setTimeout(() => beginEdit(r, nextCol, ins), 0)
+                                  }
+                                }
+                              }}
+                              onBlur={commitEdit}
+                              onPaste={(e) => {
+                                e.stopPropagation()
+                                const text = e.clipboardData.getData('text')
+                                const clip = readClipboard(text)
+                                if (clip.rows.length < 2 && (clip.rows[0]?.length ?? 0) < 2) return
+                                e.preventDefault()
+                                cancelledRef.current = true
+                                setEditing(null)
+                                pasteText(text, { display: vRow.index, col: colIdx })
+                              }}
+                            />
+                            <button
+                              type="button"
+                              title="NULL yap"
+                              className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0"
+                              style={{
+                                background: editing.isNull ? 'var(--err-soft)' : 'var(--bg-hover)',
+                                color: editing.isNull ? 'var(--err)' : 'var(--text-muted)',
+                              }}
+                              onMouseDown={(e) => {
+                                e.preventDefault()
+                                const nextNull = !editing.isNull
+                                setEditing({ ...editing, isNull: nextNull, draft: '' })
+                                stageLiveValue(editing.row, editing.col, Boolean(editing.isInsert), '', nextNull)
+                              }}
+                            >
+                              NULL
+                            </button>
+                          </div>
+                        ) : isNull ? (
+                          <span
+                            className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded"
+                            style={{
+                              background: 'rgba(148,163,184,0.09)',
+                              color: 'var(--text-dim)',
+                              fontStyle: 'italic',
+                            }}
+                          >
+                            NULL
+                          </span>
+                        ) : col.isBoolean ? (
+                          <span
+                            className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md"
+                            style={{
+                              background: value ? 'var(--ok-soft)' : 'var(--err-soft)',
+                              color: value ? 'var(--ok)' : 'var(--err)',
+                            }}
+                          >
+                            {value ? 'true' : 'false'}
+                          </span>
+                        ) : (
+                          <span
+                            className="truncate w-full tabular-nums"
+                            style={{
+                              textAlign: col.isNumeric ? 'right' : 'left',
+                              color: col.isNumeric
+                                ? '#7dd3fc'
+                                : col.isDate
+                                ? '#c4b5fd'
+                                : col.isJson
+                                ? '#6ee7b7'
+                                : 'var(--text)',
+                            }}
+                          >
+                            {String(value)}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Right-click context menu */}
+      {contextMenu && (
+        <div
+          className="fixed z-50 min-w-[210px] rounded-xl p-1.5 animate-pop"
+          style={{
+            left: Math.min(contextMenu.x, window.innerWidth - 220),
+            top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - (picked ? 400 : 290))),
+            background: 'var(--bg-elevated)',
+            boxShadow: 'var(--shadow-md)',
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {editable && !contextMenu.bulkOnly && (
+            <>
+              <MenuItem
+                icon={<X size={13} />}
+                label={nullCount > 1 ? `Seçili ${nullCount} Hücreyi NULL Yap` : 'Hücreyi NULL Yap'}
+                onClick={() => {
+                  writeCells('', true, { row: contextMenu.row, col: contextMenu.col, isInsert: Boolean(contextMenu.isInsert) })
+                  setContextMenu(null)
+                }}
+              />
+              {picked && nullCount > 1 && (
+                <MenuItem
+                  icon={<Pencil size={13} />}
+                  label={`Seçili ${nullCount} Hücreyi Güncelle…`}
+                  onClick={() => {
+                    openBulkEdit()
+                    setContextMenu(null)
+                  }}
+                />
+              )}
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+            </>
+          )}
+          {picked && (
+            <>
+              <MenuItem
+                icon={<Copy size={13} />}
+                label="Seçimi Kopyala (Ctrl+C)"
+                onClick={() => {
+                  copySelection()
+                  setContextMenu(null)
+                }}
+              />
+              {singleCol === null && (
+                <MenuItem
+                  icon={<Copy size={13} />}
+                  label="Seçimi Virgüllü Kopyala"
+                  onClick={() => {
+                    copySelection('comma')
+                    setContextMenu(null)
+                  }}
+                />
+              )}
+              {(singleCol !== null || (picked.kind === 'rows' && !contextMenu.bulkOnly)) && (
+                <MenuItem
+                  icon={<Code2 size={13} />}
+                  label={`IN (...) Olarak Kopyala: ${columns[singleCol ?? contextMenu.col]?.name}`}
+                  onClick={() => {
+                    copyInList(singleCol ?? contextMenu.col)
+                    setContextMenu(null)
+                  }}
+                />
+              )}
+              {!contextMenu.bulkOnly && <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />}
+            </>
+          )}
+          {!contextMenu.bulkOnly && (
+          <>
+          <MenuItem
+            icon={<Eye size={13} />}
+            label="Hücreyi İncele / Düzenle"
+            onClick={() => {
+              const col = columns[contextMenu.col]
+              const { value } = getEffectiveValue(contextMenu.row, contextMenu.col, Boolean(contextMenu.isInsert))
+              setInspector({ col, value, row: contextMenu.row, isInsert: contextMenu.isInsert, colIdx: contextMenu.col })
+              setContextMenu(null)
+            }}
+          />
+          <MenuItem
+            icon={<Copy size={13} />}
+            label="Hücre Değerini Kopyala"
+            onClick={() => {
+              const { value } = getEffectiveValue(contextMenu.row, contextMenu.col, Boolean(contextMenu.isInsert))
+              const cellText = value === null ? 'NULL' : String(value)
+              rememberCopy(cellText, { columns: [columns[contextMenu.col].name], rows: [[value]] })
+              copyText(cellText, 'Hücre değeri')
+              setContextMenu(null)
+            }}
+          />
+          <MenuItem
+            icon={<Code2 size={13} />}
+            label="Satırı JSON Olarak Kopyala"
+            onClick={() => {
+              copyRowAsJson(contextMenu.row, Boolean(contextMenu.isInsert))
+              setContextMenu(null)
+            }}
+          />
+          <MenuItem
+            icon={<Code2 size={13} />}
+            label="Satırı INSERT SQL Kopyala"
+            onClick={() => {
+              copyRowAsInsert(contextMenu.row, Boolean(contextMenu.isInsert))
+              setContextMenu(null)
+            }}
+          />
+          {editable && (
+            <>
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+              {contextMenu.isInsert ? (
+                <MenuItem
+                  icon={<Trash2 size={13} />}
+                  label="Yeni Satırı Kaldır"
+                  danger
+                  onClick={() => {
+                    onDeleteInsertRow?.(contextMenu.row)
+                    setContextMenu(null)
+                  }}
+                />
+              ) : (
+                <MenuItem
+                  icon={pendingDeletes.has(contextMenu.row) ? <RotateCcw size={13} /> : <Trash2 size={13} />}
+                  label={pendingDeletes.has(contextMenu.row) ? 'Silme İşaretini Kaldır' : 'Satırı Sil'}
+                  danger={!pendingDeletes.has(contextMenu.row)}
+                  onClick={() => {
+                    onToggleDeleteRow?.(contextMenu.row)
+                    setContextMenu(null)
+                  }}
+                />
+              )}
+            </>
+          )}
+          </>
+          )}
+        </div>
+      )}
+
+      {/* Toplu seçim araç çubuğu */}
+      {picked && (
+        <div
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 pl-3 pr-1.5 py-1.5 rounded-xl text-[12px] whitespace-nowrap select-none"
+          style={{ background: 'var(--bg-elevated)', boxShadow: 'var(--shadow-md)', color: 'var(--text)' }}
+        >
+          <span className="font-semibold mr-2" style={{ color: 'var(--accent)' }}>
+            {picked.set.size} {picked.kind === 'rows' ? 'satır' : picked.kind === 'cols' ? 'sütun' : 'hücre'} seçili
+          </span>
+          {editable &&
+            (bulk ? (
+              <span className="flex items-center gap-1 mr-1">
+                <input
+                  autoFocus
+                  aria-label="Toplu güncelleme değeri"
+                  className="w-[220px] h-[26px] px-2 rounded-md font-mono-sql outline-none select-text"
+                  style={{ background: 'var(--bg-app)', color: 'var(--text)', border: '1px solid var(--accent)' }}
+                  value={bulk.draft}
+                  placeholder={bulk.isNull ? 'NULL' : 'Yeni değer, Enter ile uygula'}
+                  onChange={(e) => setBulk({ draft: e.target.value, isNull: false })}
+                  onKeyDown={(e) => {
+                    const save = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'
+                    if (e.key === 'Enter' || save) {
+                      e.preventDefault()
+                      applyBulkEdit()
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      closeBulkEdit()
+                    }
+                  }}
+                />
+                <BarButton onClick={() => setBulk({ draft: '', isNull: true })}>NULL</BarButton>
+                <BarButton onClick={applyBulkEdit}>Uygula</BarButton>
+              </span>
+            ) : (
+              <BarButton onClick={() => openBulkEdit()}>Toplu güncelle</BarButton>
+            ))}
+          <BarButton onClick={() => copySelection()}>Kopyala</BarButton>
+          {singleCol === null ? (
+            <BarButton onClick={() => copySelection('comma')}>Virgüllü kopyala</BarButton>
+          ) : (
+            <BarButton onClick={() => copyInList(singleCol)}>IN (...) kopyala</BarButton>
+          )}
+          <button
+            type="button"
+            title="Seçimi temizle (Esc)"
+            onClick={() => setPicked(null)}
+            className="p-1 rounded-md hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* Cell Inspector Side Drawer */}
+      {inspector && (
+        <CellInspector
+          column={inspector.col}
+          value={inspector.value}
+          editable={editable}
+          onClose={() => setInspector(null)}
+          onCopy={(t) => copyText(t, inspector.col.name)}
+          onSave={(val) => {
+            if (inspector.isInsert) onEditInsertCell?.(inspector.row, inspector.col.name, val)
+            else onEditCell?.(inspector.row, inspector.col.name, val)
+            setInspector(null)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function BarButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="px-2.5 py-1 rounded-lg font-medium hover:bg-[var(--bg-hover)]">
+      {children}
+    </button>
+  )
+}
+
+function MenuItem({
+  icon,
+  label,
+  onClick,
+  danger = false,
+}: {
+  icon: React.ReactNode
+  label: string
+  onClick: () => void
+  danger?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] text-left transition-colors hover:bg-[var(--bg-hover)]"
+      style={{ color: danger ? 'var(--err)' : 'var(--text)' }}
+    >
+      <span style={{ color: danger ? 'var(--err)' : 'var(--text-muted)' }}>{icon}</span>
+      <span>{label}</span>
+    </button>
+  )
+}
+
+function CellInspector({
+  column,
+  value,
+  editable,
+  onClose,
+  onCopy,
+  onSave,
+}: {
+  column: ResultColumn
+  value: CellValue
+  editable: boolean
+  onClose: () => void
+  onCopy: (t: string) => void
+  onSave: (v: CellValue) => void
+}) {
+  const initialRaw = value === null || value === undefined ? '' : String(value)
+  const pretty = tryFormatJson(initialRaw)
+  const [text, setText] = useState(pretty ?? initialRaw)
+  const [isNull, setIsNull] = useState(value === null || value === undefined)
+
+  return (
+    <div
+      className="w-[340px] border-l flex flex-col shrink-0 animate-drawer z-30"
+      style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-strong)' }}
+    >
+      <div
+        className="flex items-center justify-between px-3.5 py-2.5 border-b"
+        style={{ borderColor: 'var(--border)' }}
+      >
+        <div className="min-w-0">
+          <div className="text-[12.5px] font-semibold truncate">{column.name}</div>
+          <div className="text-[10.5px] font-mono-sql" style={{ color: 'var(--text-dim)' }}>
+            {column.dataType} • {isNull ? 'NULL' : `${text.length} karakter`}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1 rounded-md hover:bg-[var(--bg-hover)]"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          <X size={15} />
+        </button>
+      </div>
+
+      <div className="flex-1 p-3 flex flex-col gap-2 overflow-hidden">
+        {pretty && (
+          <div className="flex items-center justify-between">
+            <span
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
+              style={{ background: 'var(--ok-soft)', color: 'var(--ok)' }}
+            >
+              JSON Otomatik Formatlandı
+            </span>
+            <button
+              type="button"
+              className="text-[11px] hover:underline"
+              style={{ color: 'var(--accent)' }}
+              onClick={() => setText(JSON.stringify(JSON.parse(text)))}
+            >
+              Sıkıştır
+            </button>
+          </div>
+        )}
+        <textarea
+          readOnly={!editable}
+          value={isNull ? '' : text}
+          placeholder={isNull ? 'NULL' : ''}
+          onChange={(e) => {
+            setIsNull(false)
+            setText(e.target.value)
+          }}
+          className="flex-1 w-full rounded-xl p-3 text-[12px] font-mono-sql outline-none resize-none border"
+          style={{
+            background: 'var(--bg-editor)',
+            borderColor: 'var(--border)',
+            color: 'var(--text)',
+          }}
+        />
+      </div>
+
+      <div
+        className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-t"
+        style={{ borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-secondary)' }}
+            onClick={() => onCopy(isNull ? 'NULL' : text)}
+          >
+            <Copy size={12} /> Kopyala
+          </button>
+          {editable && (
+            <button
+              type="button"
+              className="px-2 py-1.5 rounded-lg text-[11px] font-semibold"
+              style={{
+                background: isNull ? 'var(--err-soft)' : 'var(--bg-hover)',
+                color: isNull ? 'var(--err)' : 'var(--text-muted)',
+              }}
+              onClick={() => {
+                setIsNull(!isNull)
+                if (!isNull) setText('')
+              }}
+            >
+              NULL
+            </button>
+          )}
+        </div>
+        {editable && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white"
+            style={{ background: 'var(--accent-solid)' }}
+            onClick={() => onSave(isNull ? null : text)}
+          >
+            <Check size={13} /> Uygula
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

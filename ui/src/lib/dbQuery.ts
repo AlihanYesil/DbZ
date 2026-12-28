@@ -1,0 +1,49 @@
+// Arayüzün kendi sorguları (liste, yönetim, yedek): sorgu geçmişine yazılmaz.
+import { CellValue, DbEngine, QueryResult } from '../types/db'
+import { rpc } from './rpc'
+import { quoteIdent, sqlString } from './utils'
+
+export async function dbQuery(connectionId: string, database: string, sql: string, maxRows = 5000): Promise<CellValue[][]> {
+  const res = await rpc<QueryResult>('query.execute', {
+    connectionId,
+    database,
+    sql,
+    maxRows,
+    noHistory: true,
+    requestId: `ui_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+  })
+  if (!res.ok) throw new Error(res.error || 'Sorgu başarısız')
+  return res.rows
+}
+
+/** Fonksiyon / prosedür kaynak kodu. */
+export async function routineDefinition(
+  connectionId: string,
+  database: string,
+  engine: DbEngine,
+  schema: string,
+  name: string,
+  kind: 'function' | 'procedure'
+): Promise<string> {
+  const lit = (s: string) => sqlString(s, engine)
+  const full = `${quoteIdent(schema, engine)}.${quoteIdent(name, engine)}`
+  let rows: CellValue[][]
+  let column = 0
+  if (engine === 'mssql') {
+    rows = await dbQuery(connectionId, database, `SELECT OBJECT_DEFINITION(OBJECT_ID(${lit(full)}))`)
+  } else if (engine === 'mysql') {
+    rows = await dbQuery(connectionId, database, `SHOW CREATE ${kind === 'procedure' ? 'PROCEDURE' : 'FUNCTION'} ${full}`)
+    column = 2
+  } else {
+    // aynı adlı birden çok imza olabilir
+    rows = await dbQuery(
+      connectionId,
+      database,
+      `SELECT pg_get_functiondef(p.oid) || ';' FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = ${lit(schema)} AND p.proname = ${lit(name)} AND p.prokind IN ('f', 'p') ORDER BY p.oid`
+    )
+  }
+  const text = rows.map((r) => r[column]).filter(Boolean).join('\n\n')
+  if (!text) throw new Error('Kod okunamadı (şifrelenmiş olabilir ya da yetki yok)')
+  return text
+}

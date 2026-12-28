@@ -1,0 +1,345 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using dbZ.Database;
+using dbZ.Models;
+
+namespace dbZ.Services;
+
+public sealed class RpcRouter
+{
+    private readonly ConnectionStore _store = new();
+    private readonly PostgresProvider _pg = new();
+    private readonly SqlServerProvider _mssql = new();
+    private readonly MySqlProvider _mysql = new();
+    private readonly RedisProvider _redis = new();
+    private readonly SqliteProvider _sqlite = new();
+    private readonly Func<Task<string?>> _pickFileAsync;
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _inflight = new();
+    private readonly Action<bool> _onThemeChanged;
+    private readonly Func<string, string, string, Task<bool>> _saveFileAsync;
+
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    public RpcRouter(Action<bool> onThemeChanged, Func<string, string, string, Task<bool>> saveFileAsync, Func<Task<string?>> pickFileAsync)
+    {
+        _pickFileAsync = pickFileAsync;
+        _onThemeChanged = onThemeChanged;
+        _saveFileAsync = saveFileAsync;
+    }
+
+    private IDatabaseProvider GetProvider(string engine) => engine switch
+    {
+        "mssql" => _mssql,
+        "mysql" => _mysql,
+        "sqlite" => _sqlite,
+        _ => _pg,
+    };
+
+    private ConnectionProfile RequireConnection(string connectionId) =>
+        _store.GetByIdWithPassword(connectionId)
+        ?? throw new InvalidOperationException("Bağlantı bulunamadı. Lütfen bağlantıyı kontrol edin.");
+
+    public async Task<object?> DispatchAsync(string method, JsonElement? parameters)
+    {
+        var p = parameters ?? default;
+
+        switch (method)
+        {
+            case "app.info":
+                return new
+                {
+                    name = "dbZ",
+                    version = "1.1.0",
+                    runtime = Environment.Version.ToString(),
+                    os = Environment.OSVersion.VersionString,
+                };
+
+            case "app.setTheme":
+            {
+                var dark = GetString(p, "theme") != "light";
+                _onThemeChanged(dark);
+                return new { ok = true };
+            }
+
+            case "file.save":
+            {
+                var filename = GetString(p, "filename") ?? "export.csv";
+                var content = GetString(p, "content") ?? "";
+                var filter = GetString(p, "filter") ?? "Tüm Dosyalar (*.*)|*.*";
+                var saved = await _saveFileAsync(filename, content, filter);
+                return new { ok = saved };
+            }
+
+            case "file.pick":
+                return new { path = await _pickFileAsync() };
+
+            case "connections.list":
+                return _store.GetPublicList();
+
+            case "connections.save":
+            {
+                var profile = p.Deserialize<ConnectionProfile>(JsonOpts)
+                    ?? throw new ArgumentException("Geçersiz bağlantı bilgisi.");
+                return _store.Upsert(profile);
+            }
+
+            case "connections.duplicate":
+                return _store.Duplicate(RequireString(p, "id"));
+
+            case "connections.disconnect":
+                // Havuzda bekleyen boş bağlantılar kapatılır; kullanılmakta olanlar etkilenmez
+                Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
+                Npgsql.NpgsqlConnection.ClearAllPools();
+                await MySqlConnector.MySqlConnection.ClearAllPoolsAsync();
+                return new { ok = true };
+
+            case "connections.delete":
+            {
+                var id = RequireString(p, "id");
+                return new { ok = _store.Delete(id) };
+            }
+
+            case "connections.test":
+            {
+                var profile = p.Deserialize<ConnectionProfile>(JsonOpts)
+                    ?? throw new ArgumentException("Geçersiz bağlantı bilgisi.");
+                profile = _store.ResolveWithPassword(profile);
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                if (profile.Engine == "redis") return await _redis.TestAsync(profile);
+                return await GetProvider(profile.Engine).TestConnectionAsync(profile, cts.Token);
+            }
+
+            case "connections.connect":
+            {
+                var id = RequireString(p, "connectionId");
+                var conn = RequireConnection(id);
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var test = conn.Engine == "redis"
+                    ? await _redis.TestAsync(conn)
+                    : await GetProvider(conn.Engine).TestConnectionAsync(conn, cts.Token);
+                if (test.Ok) _store.TouchLastConnected(id);
+                return test;
+            }
+
+            case "schema.databases":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                if (conn.Engine == "redis") return await _redis.ListDatabasesAsync(conn);
+                return await GetProvider(conn.Engine).ListDatabasesAsync(conn, cts.Token);
+            }
+
+            case "schema.schemas":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var db = GetString(p, "database") ?? conn.Database;
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                return await GetProvider(conn.Engine).ListSchemasAsync(conn, db, cts.Token);
+            }
+
+            case "schema.objects":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var db = GetString(p, "database") ?? conn.Database;
+                var schema = RequireString(p, "schema");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                return await GetProvider(conn.Engine).ListObjectsAsync(conn, db, schema, cts.Token);
+            }
+
+            case "schema.tableStructure":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var db = GetString(p, "database") ?? conn.Database;
+                var schema = RequireString(p, "schema");
+                var table = RequireString(p, "table");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                return await GetProvider(conn.Engine).GetTableStructureAsync(conn, db, schema, table, cts.Token);
+            }
+
+            case "schema.diagram":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var db = GetString(p, "database") ?? conn.Database;
+                var schema = RequireString(p, "schema");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                return await GetProvider(conn.Engine).GetSchemaDiagramAsync(conn, db, schema, cts.Token);
+            }
+
+            case "schema.completions":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var db = GetString(p, "database") ?? conn.Database;
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                return await GetProvider(conn.Engine).GetCompletionsAsync(conn, db, cts.Token);
+            }
+
+            case "query.execute":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var db = GetString(p, "database") ?? conn.Database;
+                var sql = RequireString(p, "sql");
+                var maxRows = GetInt(p, "maxRows") ?? 1000;
+                var reqId = GetString(p, "requestId") ?? Guid.NewGuid().ToString("N");
+
+                using var cts = new CancellationTokenSource();
+                _inflight[reqId] = cts;
+                try
+                {
+                    var res = await GetProvider(conn.Engine).ExecuteQueryAsync(conn, db, sql, maxRows, reqId, cts.Token);
+                    // Arayüzün kendi sorguları (ör. kullanıcı şifresi içerenler) geçmişe yazılmaz
+                    if (!(p.TryGetProperty("noHistory", out var quiet) && quiet.ValueKind == JsonValueKind.True))
+                    _store.AddHistory(new HistoryEntry
+                    {
+                        ConnectionId = conn.Id,
+                        ConnectionName = conn.Name,
+                        Engine = conn.Engine,
+                        Database = db,
+                        Sql = sql.Length > 4000 ? sql[..4000] : sql,
+                        Ok = res.Ok,
+                        RowCount = res.RowCount,
+                        ElapsedMs = res.ElapsedMs,
+                        Error = res.Error,
+                    });
+                    return res;
+                }
+                finally
+                {
+                    _inflight.TryRemove(reqId, out _);
+                }
+            }
+
+            case "query.cancel":
+            {
+                var reqId = RequireString(p, "requestId");
+                if (_inflight.TryGetValue(reqId, out var cts))
+                {
+                    try { cts.Cancel(); } catch { }
+                    return new { ok = true };
+                }
+                return new { ok = false };
+            }
+
+            case "table.data":
+            {
+                var req = p.Deserialize<TableDataRequest>(JsonOpts)
+                    ?? throw new ArgumentException("Geçersiz tablo isteği.");
+                var conn = RequireConnection(req.ConnectionId);
+                if (string.IsNullOrWhiteSpace(req.Database)) req.Database = conn.Database;
+                var reqId = req.RequestId ?? Guid.NewGuid().ToString("N");
+                req.RequestId = reqId;
+                using var cts = new CancellationTokenSource();
+                _inflight[reqId] = cts;
+                try
+                {
+                    return await GetProvider(conn.Engine).GetTableDataAsync(conn, req, cts.Token);
+                }
+                finally
+                {
+                    _inflight.TryRemove(reqId, out _);
+                }
+            }
+
+            case "table.applyChanges":
+            {
+                var req = p.Deserialize<DataChangesRequest>(JsonOpts)
+                    ?? throw new ArgumentException("Geçersiz değişiklik paketi.");
+                var previewOnly = GetBool(p, "previewOnly") ?? false;
+                var conn = RequireConnection(req.ConnectionId);
+                if (string.IsNullOrWhiteSpace(req.Database)) req.Database = conn.Database;
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                return await GetProvider(conn.Engine).ApplyChangesAsync(conn, req, previewOnly, cts.Token);
+            }
+
+            case "redis.scan":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                return await _redis.ScanAsync(conn, RequireString(p, "database"), GetString(p, "pattern") ?? "*",
+                    GetString(p, "cursor") ?? "0", Math.Clamp(GetInt(p, "limit") ?? 2000, 100, 20000));
+            }
+
+            case "redis.get":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var key = p.GetProperty("key").Deserialize<RedisBlob>(JsonOpts)!;
+                return await _redis.GetAsync(conn, RequireString(p, "database"), key, GetString(p, "cursor") ?? "0");
+            }
+
+            case "redis.write":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var write = p.Deserialize<RedisWriteRequest>(JsonOpts) ?? throw new ArgumentException("Geçersiz istek.");
+                await _redis.WriteAsync(conn, RequireString(p, "database"), write);
+                return new { ok = true };
+            }
+
+            case "redis.command":
+            {
+                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var db = RequireString(p, "database");
+                var line = RequireString(p, "command");
+                var res = await _redis.CommandAsync(conn, db, line);
+                _store.AddHistory(new HistoryEntry
+                {
+                    ConnectionId = conn.Id,
+                    ConnectionName = conn.Name,
+                    Engine = conn.Engine,
+                    Database = db,
+                    Sql = line.Length > 4000 ? line[..4000] : line,
+                    Ok = res.Ok,
+                    ElapsedMs = res.ElapsedMs,
+                    Error = res.Ok ? null : res.Output,
+                });
+                return res;
+            }
+
+            case "history.list":
+                return _store.GetHistory();
+
+            case "history.clear":
+                _store.ClearHistory();
+                return new { ok = true };
+
+            case "saved.list":
+                return _store.GetSavedQueries();
+
+            case "saved.save":
+            {
+                var q = p.Deserialize<SavedQuery>(JsonOpts)
+                    ?? throw new ArgumentException("Geçersiz kayıtlı sorgu.");
+                return _store.UpsertSavedQuery(q);
+            }
+
+            case "saved.delete":
+            {
+                var id = RequireString(p, "id");
+                return new { ok = _store.DeleteSavedQuery(id) };
+            }
+
+            default:
+                throw new NotSupportedException($"Bilinmeyen komut: {method}");
+        }
+    }
+
+    private static string? GetString(JsonElement el, string name) =>
+        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
+            ? prop.GetString()
+            : null;
+
+    private static string RequireString(JsonElement el, string name) =>
+        GetString(el, name) ?? throw new ArgumentException($"Eksik parametre: {name}");
+
+    private static int? GetInt(JsonElement el, string name) =>
+        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(name, out var prop) && prop.TryGetInt32(out var v)
+            ? v
+            : null;
+
+    private static bool? GetBool(JsonElement el, string name) =>
+        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(name, out var prop) &&
+        (prop.ValueKind == JsonValueKind.True || prop.ValueKind == JsonValueKind.False)
+            ? prop.GetBoolean()
+            : null;
+}

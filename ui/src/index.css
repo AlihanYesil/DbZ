@@ -1,0 +1,288 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-app: #090b10;
+  --bg-chrome: #0b0d14;
+  --bg-sidebar: #0e1118;
+  --bg-surface: #121620;
+  --bg-editor: #0d1017;
+  --bg-elevated: #171c28;
+  --bg-hover: rgba(148, 163, 184, 0.08);
+  --bg-active: rgba(56, 189, 248, 0.12);
+  --bg-row-alt: rgba(255, 255, 255, 0.018);
+  --border: rgba(148, 163, 184, 0.11);
+  --border-strong: rgba(148, 163, 184, 0.22);
+  --text: #edf2f7;
+  --text-secondary: #b4bece;
+  --text-muted: #7f8a9d;
+  --text-dim: #555f71;
+  --accent: #38bdf8;
+  --accent-solid: #0ea5e9;
+  --accent-hover: #0284c7;
+  --accent-soft: rgba(56, 189, 248, 0.13);
+  --accent-ring: rgba(56, 189, 248, 0.35);
+  --pg: #818cf8;
+  --pg-soft: rgba(99, 102, 241, 0.16);
+  --mssql: #fbbf24;
+  --mssql-soft: rgba(245, 158, 11, 0.16);
+  --mysql: #2dd4bf;
+  --mysql-soft: rgba(45, 212, 191, 0.14);
+  --redis: #fb7185;
+  --redis-soft: rgba(251, 113, 133, 0.14);
+  --sqlite: #7dd3fc;
+  --sqlite-soft: rgba(125, 211, 252, 0.14);
+  --ok: #34d399;
+  --ok-soft: rgba(16, 185, 129, 0.14);
+  --warn: #fbbf24;
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --err: #f87171;
+  --err-soft: rgba(239, 68, 68, 0.14);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(148, 163, 184, 0.12);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(148, 163, 184, 0.12);
+}
+
+[data-theme="light"] {
+  --bg-app: #f3f5f9;
+  --bg-chrome: #ffffff;
+  --bg-sidebar: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-editor: #fbfcfe;
+  --bg-elevated: #f1f5f9;
+  --bg-hover: rgba(15, 23, 42, 0.05);
+  --bg-active: rgba(2, 132, 199, 0.10);
+  --bg-row-alt: rgba(15, 23, 42, 0.02);
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-dim: #94a3b8;
+  --accent: #0284c7;
+  --accent-solid: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-soft: rgba(2, 132, 199, 0.10);
+  --accent-ring: rgba(2, 132, 199, 0.28);
+  --pg: #4f46e5;
+  --pg-soft: rgba(79, 70, 229, 0.10);
+  --mssql: #d97706;
+  --mssql-soft: rgba(217, 119, 6, 0.11);
+  --mysql: #0d9488;
+  --mysql-soft: rgba(13, 148, 136, 0.11);
+  --redis: #e11d48;
+  --redis-soft: rgba(225, 29, 72, 0.10);
+  --sqlite: #0369a1;
+  --sqlite-soft: rgba(3, 105, 161, 0.10);
+  --ok: #059669;
+  --ok-soft: rgba(5, 150, 105, 0.10);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.10);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.10);
+  --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-mono-sql {
+  font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+  font-feature-settings: "liga" 1, "calt" 1;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Razor-thin custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.42);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Subtle animations */
+@keyframes dbzFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dbzPopIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes dbzSlideRight {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes dbzShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.animate-fade {
+  animation: dbzFadeIn 140ms ease-out;
+}
+
+.animate-pop {
+  animation: dbzPopIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-drawer {
+  animation: dbzSlideRight 170ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.loading-bar {
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: dbzShimmer 1.1s linear infinite;
+}
+
+/* CodeMirror polish */
+.cm-editor {
+  height: 100%;
+  font-size: 13px;
+  background: var(--bg-editor) !important;
+  color: var(--text) !important;
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace !important;
+}
+
+.cm-editor.cm-focused {
+  outline: none !important;
+}
+
+.cm-editor .cm-gutters {
+  background: var(--bg-editor) !important;
+  color: var(--text-dim) !important;
+  border-right: 1px solid var(--border) !important;
+  padding-right: 4px;
+}
+
+.cm-editor .cm-activeLineGutter {
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+}
+
+.cm-editor .cm-activeLine {
+  background: rgba(56, 189, 248, 0.045) !important;
+}
+
+.cm-editor .cm-selectionBackground,
+.cm-editor.cm-focused .cm-selectionBackground {
+  background: rgba(56, 189, 248, 0.22) !important;
+}
+
+.cm-editor .cm-cursor {
+  border-left-color: var(--accent) !important;
+  border-left-width: 2px !important;
+}
+
+.cm-tooltip {
+  background: var(--bg-elevated) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 10px !important;
+  box-shadow: var(--shadow-md) !important;
+  overflow: hidden;
+  padding: 4px !important;
+}
+
+.cm-tooltip-autocomplete ul li {
+  border-radius: 6px !important;
+  padding: 4px 8px !important;
+  font-size: 12px !important;
+}
+
+.cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--accent-soft) !important;
+  color: var(--text) !important;
+}
+
+/* Split handle */
+.resize-handle-x {
+  cursor: col-resize;
+  position: relative;
+  width: 4px;
+  flex-shrink: 0;
+  transition: background 120ms ease;
+}
+
+.resize-handle-x::after {
+  content: "";
+  position: absolute;
+  inset: 0 -2px;
+}
+
+.resize-handle-x:hover,
+.resize-handle-x.dragging {
+  background: var(--accent);
+}
+
+.resize-handle-y {
+  cursor: row-resize;
+  position: relative;
+  height: 4px;
+  flex-shrink: 0;
+  transition: background 120ms ease;
+}
+
+.resize-handle-y::after {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
+}
+
+.resize-handle-y:hover,
+.resize-handle-y.dragging {
+  background: var(--accent);
+}
+
+/* Subtle grid background for launchpad & ER diagram */
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+[data-theme="light"] .bg-dot-grid {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.10) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
