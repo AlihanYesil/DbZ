@@ -80,7 +80,7 @@ public sealed class MainForm : Form
             {
                 using var dlg = new OpenFileDialog
                 {
-                    Title = "SQLite veritabanı seç",
+                    Title = "Dosya seç",
                     Filter = "SQLite (*.db;*.sqlite;*.sqlite3;*.db3)|*.db;*.sqlite;*.sqlite3;*.db3|Tüm Dosyalar (*.*)|*.*",
                 };
                 tcs.SetResult(dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null);

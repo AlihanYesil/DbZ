@@ -1,4 +1,4 @@
-// Excel'den içe aktarma sihirbazı (Navicat Import Wizard adımları).
+// Excel / CSV'den içe aktarma sihirbazı (Navicat Import Wizard adımları).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileSpreadsheet, Loader2, Play, Square, X } from 'lucide-react'
 import { ConnectionProfile, ConnectionTestResult, DatabaseInfo, QueryResult, SchemaInfo, DbObjectInfo, TableStructure } from '../types/db'
@@ -6,6 +6,7 @@ import { rpc } from '../lib/rpc'
 import { engineLabel } from '../lib/utils'
 import { RowRange, Sheet, sliceSheet } from '../lib/sheetRows'
 import { readXlsxAsync } from '../lib/excelAsync'
+import { Delimiter, readDelimited } from '../lib/delimited'
 import {
   ConvertOptions,
   ImportMode,
@@ -59,6 +60,8 @@ export function ImportModal({
 }) {
   const [step, setStep] = useState(0)
   const [fileName, setFileName] = useState('')
+  const [textFile, setTextFile] = useState<File | null>(null) // CSV / TXT ise ayraç değiştirilebilir
+  const [delimiter, setDelimiter] = useState<Delimiter | ''>('')
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
   const [active, setActive] = useState(0)
@@ -114,11 +117,19 @@ export function ImportModal({
     }
   }
 
-  const pickFile = (file?: File) =>
+  const pickFile = (file?: File, separator: Delimiter | '' = '') =>
     file &&
     guard(async () => {
-      const list = (await readXlsxAsync(await file.arrayBuffer())).filter((s) => s.rows.length > 0)
-      if (list.length === 0) throw new Error('Dosyada veri içeren sayfa yok.')
+      const text = /\.(csv|tsv|txt)$/i.test(file.name)
+      setTextFile(text ? file : null)
+      setDelimiter(separator)
+      setSheets([])
+      setJobs([])
+      const data = await file.arrayBuffer()
+      const list = (
+        text ? [readDelimited(data, file.name.replace(/\.[^.]+$/, ''), separator || undefined)] : await readXlsxAsync(data)
+      ).filter((s) => s.rows.length > 0)
+      if (list.length === 0) throw new Error('Dosyada veri yok.')
       setFileName(file.name)
       setSheets(list)
       setJobs(
@@ -392,7 +403,7 @@ export function ImportModal({
       <div className="w-full max-w-[760px] h-[600px] max-h-full flex flex-col rounded-2xl animate-pop overflow-hidden text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
         <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <span className="inline-flex items-center gap-2 text-[14px] font-semibold">
-            <FileSpreadsheet size={16} style={{ color: 'var(--ok)' }} /> Excel'den İçe Aktar
+            <FileSpreadsheet size={16} style={{ color: 'var(--ok)' }} /> İçe Aktar (Excel / CSV)
           </span>
           <button type="button" onClick={onClose} disabled={running} title={running ? 'Önce aktarımın bitmesini bekleyin' : 'Kapat'} className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35">
             <X size={15} />
@@ -412,10 +423,22 @@ export function ImportModal({
             <>
               {busy && (
                 <div className="flex items-center gap-2" style={{ color: 'var(--text-muted)' }}>
-                  <Loader2 size={13} className="animate-spin" /> Excel okunuyor…
+                  <Loader2 size={13} className="animate-spin" /> Dosya okunuyor…
                 </div>
               )}
-              <input type="file" accept=".xlsx,.xls,.xlsm" onChange={(e) => pickFile(e.target.files?.[0])} className={fieldClass} style={fieldStyle} />
+              <input type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt" onChange={(e) => pickFile(e.target.files?.[0])} className={fieldClass} style={fieldStyle} />
+              {textFile && (
+                <label className="block">
+                  <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>Alan ayracı</span>
+                  <select aria-label="Alan ayracı" value={delimiter} onChange={(e) => pickFile(textFile, e.target.value as Delimiter | '')} className={fieldClass} style={fieldStyle}>
+                    <option value="">Otomatik algıla</option>
+                    <option value=";">Noktalı virgül (;)</option>
+                    <option value=",">Virgül (,)</option>
+                    <option value={'\t'}>Sekme</option>
+                    <option value="|">Dikey çizgi (|)</option>
+                  </select>
+                </label>
+              )}
               {fileName && <div style={{ color: 'var(--text-muted)' }}>{fileName} — aktarılacak sayfalar:</div>}
               {jobs.map((j) => (
                 <label key={j.sheet} className="flex items-center gap-2 cursor-pointer">

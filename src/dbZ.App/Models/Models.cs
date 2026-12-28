@@ -22,8 +22,31 @@ public sealed class ConnectionProfile
     public string SslMode { get; set; } = "Prefer"; // Disable | Prefer | Require | VerifyFull
     public bool Encrypt { get; set; } = true;
     public bool TrustServerCertificate { get; set; } = true;
+    public bool UseSsh { get; set; }
+    public string SshHost { get; set; } = "";
+    public int SshPort { get; set; } = 22;
+    public string SshUser { get; set; } = "";
+    public string SshKeyPath { get; set; } = "";
+    /// <summary>Parola ya da anahtar parolası; arayüze gönderilmez.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SshPassword { get; set; }
+    public string? EncryptedSshPassword { get; set; }
+    public bool HasSshPassword { get; set; }
+    /// <summary>İlk bağlantıda kaydedilen sunucu anahtarı parmak izi.</summary>
+    public string SshHostKey { get; set; } = "";
+    /// <summary>Yalnızca kaydetme / test isteğinde: kayıtlı anahtarı unut.</summary>
+    public bool ForgetSshHostKey { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastConnectedAt { get; set; }
+
+    /// <summary>Aynı profilin tünelin yerel ucuna bağlanan kopyası.</summary>
+    public ConnectionProfile Through(string host, int port)
+    {
+        var copy = (ConnectionProfile)MemberwiseClone();
+        copy.Host = host;
+        copy.Port = port;
+        return copy;
+    }
 
     public ConnectionProfile ToPublicDto() => new()
     {
@@ -44,6 +67,13 @@ public sealed class ConnectionProfile
         SslMode = SslMode,
         Encrypt = Encrypt,
         TrustServerCertificate = TrustServerCertificate,
+        UseSsh = UseSsh,
+        SshHost = SshHost,
+        SshPort = SshPort,
+        SshUser = SshUser,
+        SshKeyPath = SshKeyPath,
+        HasSshPassword = !string.IsNullOrEmpty(EncryptedSshPassword) || !string.IsNullOrEmpty(SshPassword),
+        SshHostKey = SshHostKey,
         CreatedAt = CreatedAt,
         LastConnectedAt = LastConnectedAt,
     };

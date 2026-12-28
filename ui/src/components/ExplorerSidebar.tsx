@@ -370,7 +370,7 @@ export function ExplorerSidebar({
       ...(sqlite ? [] : [{ label: 'Tabloyu Kırp (Truncate)…', icon: <Scissors size={13} />, danger: true, onClick: () => setDialog({ kind: 'truncateTable', table }) }]),
       { label: 'Tabloyu Sil…', icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'dropTable', table }) },
       'separator',
-      { label: "Excel'den İçe Aktar…", icon: <FileInput size={13} />, onClick: () => onImport({ connectionId: conn.id, database, schema: o.schema, table: o.name }) },
+      { label: "Excel / CSV'den İçe Aktar…", icon: <FileInput size={13} />, onClick: () => onImport({ connectionId: conn.id, database, schema: o.schema, table: o.name }) },
       { label: "Excel'e Aktar…", icon: <FileOutput size={13} />, onClick: () => run(openExcel(table)) },
       {
         label: 'SQL Dökümü Al',

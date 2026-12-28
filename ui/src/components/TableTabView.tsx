@@ -41,6 +41,7 @@ import {
 } from './FilterSortPanel'
 import { valueProblem } from '../lib/values'
 import { ExcelExportModal } from './ExcelExportModal'
+import { KeyEditor } from './KeyEditor'
 
 interface TableTabViewProps {
   connection: ConnectionProfile
@@ -871,39 +872,14 @@ export function TableTabView({
                 </table>
               </SectionCard>
 
-              {/* Indexes */}
-              {structure.indexes.length > 0 && (
-                <SectionCard title="İndeksler" count={structure.indexes.length}>
-                  <table className="w-full text-left border-collapse text-[12px]">
-                    <thead>
-                      <tr className="border-b" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
-                        <th className="py-2 px-3">İndeks Adı</th>
-                        <th className="py-2 px-3">Tip</th>
-                        <th className="py-2 px-3">Sütunlar</th>
-                        <th className="py-2 px-3">Özellik</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {structure.indexes.map((idx) => (
-                        <tr key={idx.name} className="border-b last:border-b-0 hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border)' }}>
-                          <td className="py-2 px-3 font-mono-sql font-medium">{idx.name}</td>
-                          <td className="py-2 px-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>{idx.type}</td>
-                          <td className="py-2 px-3 font-mono-sql" style={{ color: '#c4b5fd' }}>{idx.columns.join(', ')}</td>
-                          <td className="py-2 px-3">
-                            {idx.isPrimary ? (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ background: 'var(--warn-soft)', color: 'var(--warn)' }}>PRIMARY</span>
-                            ) : idx.isUnique ? (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ background: 'var(--ok-soft)', color: 'var(--ok)' }}>UNIQUE</span>
-                            ) : (
-                              <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>—</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </SectionCard>
-              )}
+              <KeyEditor
+                connection={connection}
+                database={database}
+                structure={structure}
+                editable={objectKind === 'table'}
+                onChanged={loadStructure}
+                onToast={onToast}
+              />
             </>
           ) : null}
         </div>

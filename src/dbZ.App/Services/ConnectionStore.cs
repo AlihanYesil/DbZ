@@ -94,24 +94,42 @@ public sealed class ConnectionStore
         var item = LoadAllInternal().FirstOrDefault(c => c.Id == id);
         if (item == null) return null;
         item.Password = DecryptPassword(item.EncryptedPassword);
+        item.SshPassword = DecryptPassword(item.EncryptedSshPassword);
         return item;
     }
 
     public ConnectionProfile ResolveWithPassword(ConnectionProfile incoming)
     {
-        if (!string.IsNullOrEmpty(incoming.Password))
-            return incoming;
+        var existing = string.IsNullOrEmpty(incoming.Id) ? null : GetByIdWithPassword(incoming.Id);
+        if (existing == null) return incoming;
 
-        if (!string.IsNullOrEmpty(incoming.Id))
+        if (string.IsNullOrEmpty(incoming.Password))
         {
-            var existing = GetByIdWithPassword(incoming.Id);
-            if (existing != null)
-            {
-                incoming.Password = existing.Password;
-                incoming.EncryptedPassword = existing.EncryptedPassword;
-            }
+            incoming.Password = existing.Password;
+            incoming.EncryptedPassword = existing.EncryptedPassword;
         }
+        // formda boş bırakılan SSH parolası kayıtlı olandır
+        incoming.SshPassword ??= existing.SshPassword;
+        incoming.SshHostKey = KeptHostKey(incoming, existing);
         return incoming;
+    }
+
+    /// <summary>Sunucu anahtarı, adres aynı kaldıkça ve "unut" denmedikçe korunur.</summary>
+    private static string KeptHostKey(ConnectionProfile incoming, ConnectionProfile existing) =>
+        !incoming.ForgetSshHostKey && incoming.SshHost?.Trim() == existing.SshHost && incoming.SshPort == existing.SshPort
+            ? existing.SshHostKey
+            : "";
+
+    public void SetSshHostKey(string id, string hostKey)
+    {
+        lock (_lock)
+        {
+            var list = LoadAllInternal();
+            var item = list.FirstOrDefault(c => c.Id == id);
+            if (item == null) return;
+            item.SshHostKey = hostKey;
+            File.WriteAllText(_connectionsPath, JsonSerializer.Serialize(list, JsonOpts));
+        }
     }
 
     public ConnectionProfile Upsert(ConnectionProfile incoming)
@@ -134,6 +152,10 @@ public sealed class ConnectionStore
                     : EncryptPassword(incoming.Password);
             }
 
+            var encryptedSsh = idx >= 0 ? list[idx].EncryptedSshPassword : null;
+            if (incoming.SshPassword != null)
+                encryptedSsh = incoming.SshPassword.Length == 0 ? null : EncryptPassword(incoming.SshPassword);
+
             var stored = new ConnectionProfile
             {
                 Id = incoming.Id,
@@ -155,6 +177,14 @@ public sealed class ConnectionStore
                 SslMode = string.IsNullOrWhiteSpace(incoming.SslMode) ? "Prefer" : incoming.SslMode,
                 Encrypt = incoming.Encrypt,
                 TrustServerCertificate = incoming.TrustServerCertificate,
+                UseSsh = incoming.UseSsh && incoming.Engine != "sqlite",
+                SshHost = incoming.SshHost?.Trim() ?? "",
+                SshPort = incoming.SshPort > 0 ? incoming.SshPort : 22,
+                SshUser = incoming.SshUser?.Trim() ?? "",
+                SshKeyPath = incoming.SshKeyPath?.Trim() ?? "",
+                EncryptedSshPassword = encryptedSsh,
+                HasSshPassword = !string.IsNullOrEmpty(encryptedSsh),
+                SshHostKey = idx >= 0 ? KeptHostKey(incoming, list[idx]) : "",
                 CreatedAt = idx >= 0 ? list[idx].CreatedAt : DateTimeOffset.UtcNow,
                 LastConnectedAt = idx >= 0 ? list[idx].LastConnectedAt : null,
             };

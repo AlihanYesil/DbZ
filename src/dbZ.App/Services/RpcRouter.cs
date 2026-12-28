@@ -8,6 +8,7 @@ namespace dbZ.Services;
 public sealed class RpcRouter
 {
     private readonly ConnectionStore _store = new();
+    private readonly SshTunnels _tunnels = new();
     private readonly PostgresProvider _pg = new();
     private readonly SqlServerProvider _mssql = new();
     private readonly MySqlProvider _mysql = new();
@@ -39,9 +40,13 @@ public sealed class RpcRouter
         _ => _pg,
     };
 
-    private ConnectionProfile RequireConnection(string connectionId) =>
-        _store.GetByIdWithPassword(connectionId)
-        ?? throw new InvalidOperationException("Bağlantı bulunamadı. Lütfen bağlantıyı kontrol edin.");
+    private async Task<ConnectionProfile> RequireConnectionAsync(string connectionId)
+    {
+        var profile = _store.GetByIdWithPassword(connectionId)
+            ?? throw new InvalidOperationException("Bağlantı bulunamadı. Lütfen bağlantıyı kontrol edin.");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        return await _tunnels.ApplyAsync(profile, key => _store.SetSshHostKey(connectionId, key), cts.Token);
+    }
 
     public async Task<object?> DispatchAsync(string method, JsonElement? parameters)
     {
@@ -84,6 +89,7 @@ public sealed class RpcRouter
             {
                 var profile = p.Deserialize<ConnectionProfile>(JsonOpts)
                     ?? throw new ArgumentException("Geçersiz bağlantı bilgisi.");
+                _tunnels.Close(profile.Id);
                 return _store.Upsert(profile);
             }
 
@@ -92,6 +98,7 @@ public sealed class RpcRouter
 
             case "connections.disconnect":
                 // Havuzda bekleyen boş bağlantılar kapatılır; kullanılmakta olanlar etkilenmez
+                _tunnels.Close(GetString(p, "id") ?? "");
                 Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
                 Npgsql.NpgsqlConnection.ClearAllPools();
                 await MySqlConnector.MySqlConnection.ClearAllPoolsAsync();
@@ -100,6 +107,7 @@ public sealed class RpcRouter
             case "connections.delete":
             {
                 var id = RequireString(p, "id");
+                _tunnels.Close(id);
                 return new { ok = _store.Delete(id) };
             }
 
@@ -109,14 +117,36 @@ public sealed class RpcRouter
                     ?? throw new ArgumentException("Geçersiz bağlantı bilgisi.");
                 profile = _store.ResolveWithPassword(profile);
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                if (profile.Engine == "redis") return await _redis.TestAsync(profile);
-                return await GetProvider(profile.Engine).TestConnectionAsync(profile, cts.Token);
+                // deneme tüneli açık kalan asıl tünele dokunmasın
+                profile.Id = "";
+                try
+                {
+                    profile = await _tunnels.ApplyAsync(profile, null, cts.Token);
+                    if (profile.Engine == "redis") return await _redis.TestAsync(profile);
+                    return await GetProvider(profile.Engine).TestConnectionAsync(profile, cts.Token);
+                }
+                catch (InvalidOperationException ex) when (profile.UseSsh)
+                {
+                    return new ConnectionTestResult { Ok = false, Error = ex.Message };
+                }
+                finally
+                {
+                    _tunnels.Close("test");
+                }
             }
 
             case "connections.connect":
             {
                 var id = RequireString(p, "connectionId");
-                var conn = RequireConnection(id);
+                ConnectionProfile conn;
+                try
+                {
+                    conn = await RequireConnectionAsync(id);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return new ConnectionTestResult { Ok = false, Error = ex.Message };
+                }
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 var test = conn.Engine == "redis"
                     ? await _redis.TestAsync(conn)
@@ -127,7 +157,7 @@ public sealed class RpcRouter
 
             case "schema.databases":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 if (conn.Engine == "redis") return await _redis.ListDatabasesAsync(conn);
                 return await GetProvider(conn.Engine).ListDatabasesAsync(conn, cts.Token);
@@ -135,7 +165,7 @@ public sealed class RpcRouter
 
             case "schema.schemas":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var db = GetString(p, "database") ?? conn.Database;
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 return await GetProvider(conn.Engine).ListSchemasAsync(conn, db, cts.Token);
@@ -143,7 +173,7 @@ public sealed class RpcRouter
 
             case "schema.objects":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var db = GetString(p, "database") ?? conn.Database;
                 var schema = RequireString(p, "schema");
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -152,7 +182,7 @@ public sealed class RpcRouter
 
             case "schema.tableStructure":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var db = GetString(p, "database") ?? conn.Database;
                 var schema = RequireString(p, "schema");
                 var table = RequireString(p, "table");
@@ -162,7 +192,7 @@ public sealed class RpcRouter
 
             case "schema.diagram":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var db = GetString(p, "database") ?? conn.Database;
                 var schema = RequireString(p, "schema");
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -171,7 +201,7 @@ public sealed class RpcRouter
 
             case "schema.completions":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var db = GetString(p, "database") ?? conn.Database;
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 return await GetProvider(conn.Engine).GetCompletionsAsync(conn, db, cts.Token);
@@ -179,7 +209,7 @@ public sealed class RpcRouter
 
             case "query.execute":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var db = GetString(p, "database") ?? conn.Database;
                 var sql = RequireString(p, "sql");
                 var maxRows = GetInt(p, "maxRows") ?? 1000;
@@ -227,7 +257,7 @@ public sealed class RpcRouter
             {
                 var req = p.Deserialize<TableDataRequest>(JsonOpts)
                     ?? throw new ArgumentException("Geçersiz tablo isteği.");
-                var conn = RequireConnection(req.ConnectionId);
+                var conn = await RequireConnectionAsync(req.ConnectionId);
                 if (string.IsNullOrWhiteSpace(req.Database)) req.Database = conn.Database;
                 var reqId = req.RequestId ?? Guid.NewGuid().ToString("N");
                 req.RequestId = reqId;
@@ -248,7 +278,7 @@ public sealed class RpcRouter
                 var req = p.Deserialize<DataChangesRequest>(JsonOpts)
                     ?? throw new ArgumentException("Geçersiz değişiklik paketi.");
                 var previewOnly = GetBool(p, "previewOnly") ?? false;
-                var conn = RequireConnection(req.ConnectionId);
+                var conn = await RequireConnectionAsync(req.ConnectionId);
                 if (string.IsNullOrWhiteSpace(req.Database)) req.Database = conn.Database;
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
                 return await GetProvider(conn.Engine).ApplyChangesAsync(conn, req, previewOnly, cts.Token);
@@ -256,21 +286,21 @@ public sealed class RpcRouter
 
             case "redis.scan":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 return await _redis.ScanAsync(conn, RequireString(p, "database"), GetString(p, "pattern") ?? "*",
                     GetString(p, "cursor") ?? "0", Math.Clamp(GetInt(p, "limit") ?? 2000, 100, 20000));
             }
 
             case "redis.get":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var key = p.GetProperty("key").Deserialize<RedisBlob>(JsonOpts)!;
                 return await _redis.GetAsync(conn, RequireString(p, "database"), key, GetString(p, "cursor") ?? "0");
             }
 
             case "redis.write":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var write = p.Deserialize<RedisWriteRequest>(JsonOpts) ?? throw new ArgumentException("Geçersiz istek.");
                 await _redis.WriteAsync(conn, RequireString(p, "database"), write);
                 return new { ok = true };
@@ -278,7 +308,7 @@ public sealed class RpcRouter
 
             case "redis.command":
             {
-                var conn = RequireConnection(RequireString(p, "connectionId"));
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 var db = RequireString(p, "database");
                 var line = RequireString(p, "command");
                 var res = await _redis.CommandAsync(conn, db, line);

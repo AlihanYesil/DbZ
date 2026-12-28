@@ -39,6 +39,14 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
   const [sslMode, setSslMode] = useState<ConnectionProfile['sslMode']>(initial?.sslMode ?? 'Prefer')
   const [encrypt, setEncrypt] = useState(initial?.encrypt ?? true)
   const [trustCert, setTrustCert] = useState(initial?.trustServerCertificate ?? true)
+  const [useSsh, setUseSsh] = useState(initial?.useSsh ?? false)
+  const [sshHost, setSshHost] = useState(initial?.sshHost ?? '')
+  const [sshPort, setSshPort] = useState(initial?.sshPort ?? 22)
+  const [sshUser, setSshUser] = useState(initial?.sshUser ?? '')
+  const [sshByKey, setSshByKey] = useState(Boolean(initial?.sshKeyPath))
+  const [sshKeyPath, setSshKeyPath] = useState(initial?.sshKeyPath ?? '')
+  const [sshPassword, setSshPassword] = useState('')
+  const [forgetKey, setForgetKey] = useState(false)
   const [connStr, setConnStr] = useState('')
   const [showUriPaste, setShowUriPaste] = useState(false)
 
@@ -99,7 +107,23 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
     sslMode,
     encrypt,
     trustServerCertificate: trustCert,
+    useSsh: engine !== 'sqlite' && useSsh,
+    sshHost: sshHost.trim(),
+    sshPort: Number(sshPort) || 22,
+    sshUser: sshUser.trim(),
+    sshKeyPath: sshByKey ? sshKeyPath.trim() : '',
+    sshPassword: sshPassword !== '' ? sshPassword : initial?.id ? undefined : '',
+    forgetSshHostKey: forgetKey,
   })
+
+  const pickKeyFile = async () => {
+    try {
+      const res = await rpc<{ path: string | null }>('file.pick')
+      if (res.path) setSshKeyPath(res.path)
+    } catch (e) {
+      setFormError((e as Error).message)
+    }
+  }
 
   const pickFile = async () => {
     try {
@@ -415,6 +439,64 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
             </div>
           )}
 
+          {engine !== 'sqlite' && (
+            <div className="space-y-3 rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
+              <label className="flex items-center gap-2 text-[12.5px] font-semibold cursor-pointer">
+                <input type="checkbox" checked={useSsh} onChange={(e) => setUseSsh(e.target.checked)} className="accent-sky-500" />
+                SSH tüneli kullan
+              </label>
+              {useSsh && (
+                <>
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    Yukarıdaki Host ve Port, SSH sunucusundan bakıldığı gibi yazılır (veritabanı aynı makinedeyse localhost).
+                  </p>
+                  <div className="grid grid-cols-12 gap-3">
+                    <div className="col-span-6">
+                      <FieldLabel>SSH sunucusu</FieldLabel>
+                      <input aria-label="SSH sunucusu" value={sshHost} onChange={(e) => setSshHost(e.target.value)} className={SSH_INPUT} style={SSH_STYLE} />
+                    </div>
+                    <div className="col-span-2">
+                      <FieldLabel>SSH portu</FieldLabel>
+                      <input aria-label="SSH portu" type="number" value={sshPort} onChange={(e) => setSshPort(Number(e.target.value))} className={SSH_INPUT} style={SSH_STYLE} />
+                    </div>
+                    <div className="col-span-4">
+                      <FieldLabel>SSH kullanıcısı</FieldLabel>
+                      <input aria-label="SSH kullanıcısı" value={sshUser} onChange={(e) => setSshUser(e.target.value)} className={SSH_INPUT} style={SSH_STYLE} />
+                    </div>
+                  </div>
+                  <div className="flex gap-4 text-[12px]">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="radio" checked={!sshByKey} onChange={() => setSshByKey(false)} /> Parola ile
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="radio" checked={sshByKey} onChange={() => setSshByKey(true)} /> Özel anahtar dosyası ile
+                    </label>
+                  </div>
+                  {sshByKey && (
+                    <div className="flex gap-2">
+                      <input aria-label="Anahtar dosyası" value={sshKeyPath} onChange={(e) => setSshKeyPath(e.target.value)} placeholder="C:\Users\…\.ssh\id_ed25519" className={SSH_INPUT} style={SSH_STYLE} />
+                      <button type="button" onClick={pickKeyFile} className="px-3.5 py-2 rounded-xl text-[12.5px] font-medium border hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border-strong)' }}>
+                        Gözat…
+                      </button>
+                    </div>
+                  )}
+                  <div>
+                    <FieldLabel>
+                      {sshByKey ? 'Anahtar parolası (yoksa boş)' : 'SSH parolası'} {initial?.hasSshPassword ? '(Değiştirmek için yazın)' : ''}
+                    </FieldLabel>
+                    <input aria-label="SSH parolası" type="password" value={sshPassword} onChange={(e) => setSshPassword(e.target.value)} placeholder={initial?.hasSshPassword ? '••••••••' : ''} className={SSH_INPUT} style={SSH_STYLE} />
+                  </div>
+                  {initial?.id && (
+                    <label className="flex items-center gap-2 text-[11.5px] cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+                      <input type="checkbox" checked={forgetKey} onChange={(e) => setForgetKey(e.target.checked)} />
+                      Kayıtlı sunucu anahtarını unut (sunucu yeniden kurulduysa)
+                    </label>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
           {/* Security & Color */}
           <div className="grid grid-cols-2 gap-4 pt-1">
             <div className={engine === 'sqlite' ? 'hidden' : ''}>
@@ -551,6 +633,9 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
     </div>
   )
 }
+
+const SSH_INPUT = 'w-full px-3 py-2 rounded-xl text-[12.5px] font-mono-sql outline-none border focus:border-[var(--accent)]'
+const SSH_STYLE = { background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (

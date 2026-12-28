@@ -17,6 +17,15 @@ export interface ConnectionProfile {
   sslMode: 'Disable' | 'Prefer' | 'Require' | 'VerifyFull'
   encrypt: boolean
   trustServerCertificate: boolean
+  useSsh?: boolean
+  sshHost?: string
+  sshPort?: number
+  sshUser?: string
+  sshKeyPath?: string
+  sshPassword?: string
+  hasSshPassword?: boolean
+  sshHostKey?: string
+  forgetSshHostKey?: boolean
   createdAt?: string
   lastConnectedAt?: string
 }

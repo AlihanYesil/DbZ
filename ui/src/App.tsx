@@ -476,7 +476,7 @@ export function App() {
         label: 'İçe Aktar',
         icon: FileSpreadsheet,
         color: 'var(--ok)',
-        title: "Excel'den içe aktar",
+        title: "Excel / CSV'den içe aktar",
         onClick: () =>
           setImportOpen({
             preset:
