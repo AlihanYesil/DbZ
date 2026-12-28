@@ -282,6 +282,15 @@ export function App() {
     [activeTabId]
   )
 
+  // Kapatılan bağlantının / veritabanının sekmeleri de kapanır
+  const closeTabsOf = (connectionId: string, database?: string) => {
+    const gone = (t: WorkspaceTab) =>
+      t.kind !== 'home' && t.connectionId === connectionId && (database === undefined || t.database === database)
+    setTabs((prev) => prev.filter((t) => !gone(t)))
+    if (tabs.some((t) => t.id === activeTabId && gone(t))) setActiveTabId('home')
+    setContext(null)
+  }
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -604,6 +613,7 @@ export function App() {
                   if (tabs.some((t) => t.id === activeTabId && gone(t))) setActiveTabId('home')
                   setContext(null)
                 }}
+                onDatabaseClosed={(conn, db) => closeTabsOf(conn.id, db)}
                 onTableChanged={(conn, db, schema, name) => {
                   const id = `tbl_${conn.id}_${db}_${schema}_${name}`
                   setTabs((prev) => prev.filter((t) => t.id !== id))
@@ -615,6 +625,7 @@ export function App() {
                   setLatencyByConn((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== conn.id)))
                   setDatabasesByConn((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== conn.id)))
                   rpc('connections.disconnect', { id: conn.id }).catch(() => {})
+                  closeTabsOf(conn.id)
                   toast('info', `${conn.name} bağlantısı kapatıldı`)
                 }}
                 onOpenTable={openTableTab}

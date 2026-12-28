@@ -22,6 +22,7 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
   const [zoom, setZoom] = useState(0.92)
   const [hoveredTable, setHoveredTable] = useState<string | null>(null)
   const dragRef = useRef<{ name: string; startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const panRef = useRef<{ el: HTMLElement; startX: number; startY: number; left: number; top: number } | null>(null)
 
   const layoutTables = (d: SchemaDiagram) => {
     const cols = Math.max(2, Math.ceil(Math.sqrt(d.tables.length)))
@@ -65,6 +66,12 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
+      const pan = panRef.current
+      if (pan) {
+        pan.el.scrollLeft = pan.left - (e.clientX - pan.startX)
+        pan.el.scrollTop = pan.top - (e.clientY - pan.startY)
+        return
+      }
       const dr = dragRef.current
       if (!dr) return
       const dx = (e.clientX - dr.startX) / zoom
@@ -76,6 +83,7 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
     }
     const onUp = () => {
       dragRef.current = null
+      panRef.current = null
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
@@ -161,7 +169,19 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto bg-dot-grid relative">
+      {/* Boş alandan tutup sürüklemek tuvali kaydırır */}
+      <div
+        className="flex-1 overflow-auto bg-dot-grid relative cursor-move"
+        onMouseDown={(e) => {
+          if (e.button !== 0) return
+          const el = e.currentTarget
+          const box = el.getBoundingClientRect()
+          // kaydırma çubuklarına dokunma
+          if (e.clientX - box.left >= el.clientWidth || e.clientY - box.top >= el.clientHeight) return
+          e.preventDefault()
+          panRef.current = { el, startX: e.clientX, startY: e.clientY, left: el.scrollLeft, top: el.scrollTop }
+        }}
+      >
         {loading ? (
           <div className="flex items-center justify-center h-full gap-2" style={{ color: 'var(--text-muted)' }}>
             <Loader2 size={18} className="animate-spin" /> Şema ilişkileri çiziliyor…
@@ -183,7 +203,7 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
                 return (
                   <div
                     key={t.name}
-                    className="absolute rounded-xl overflow-hidden border transition-shadow select-none"
+                    className="absolute rounded-xl overflow-hidden border transition-shadow select-none cursor-grab active:cursor-grabbing"
                     style={{
                       left: pos.x,
                       top: pos.y,
@@ -192,15 +212,18 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
                       borderColor: isHov ? 'var(--accent)' : 'var(--border-strong)',
                       boxShadow: isHov ? '0 12px 32px rgba(56,189,248,0.18)' : 'var(--shadow-md)',
                     }}
+                    onMouseDown={(e) => {
+                      if (e.button !== 0) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      dragRef.current = { name: t.name, startX: e.clientX, startY: e.clientY, origX: pos.x, origY: pos.y }
+                    }}
                     onMouseEnter={() => setHoveredTable(t.name)}
                     onMouseLeave={() => setHoveredTable(null)}
                   >
                     <div
-                      className="flex items-center justify-between px-3 cursor-grab active:cursor-grabbing border-b"
+                      className="flex items-center justify-between px-3 border-b"
                       style={{ height: HEADER_H, background: 'var(--bg-elevated)', borderColor: 'var(--border)' }}
-                      onMouseDown={(e) => {
-                        dragRef.current = { name: t.name, startX: e.clientX, startY: e.clientY, origX: pos.x, origY: pos.y }
-                      }}
                       onDoubleClick={() => onOpenTable(t.schema, t.name)}
                     >
                       <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold truncate">

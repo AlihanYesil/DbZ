@@ -86,6 +86,7 @@ interface ExplorerSidebarProps {
   onDisconnect: (conn: ConnectionProfile) => void
   /** Veritabanı silinince ya da adı değişince ona ait sekmeler kapanır */
   onDatabaseRemoved: (conn: ConnectionProfile, db: string) => void
+  onDatabaseClosed: (conn: ConnectionProfile, db: string) => void
   /** Tablo silinince, adı ya da verisi değişince açık sekmesi kapanır */
   onTableChanged: (conn: ConnectionProfile, db: string, schema: string, name: string) => void
   onImport: (preset: ImportPreset) => void
@@ -115,6 +116,7 @@ export function ExplorerSidebar({
   onDuplicateConnection,
   onDisconnect,
   onDatabaseRemoved,
+  onDatabaseClosed,
   onTableChanged,
   onImport,
   onOpenTable,
@@ -283,7 +285,14 @@ export function ExplorerSidebar({
     const target = { conn, database }
     return [
       opened
-        ? { label: 'Veritabanını Kapat', icon: <X size={13} />, onClick: () => closeDatabase(conn, database) }
+        ? {
+            label: 'Veritabanını Kapat',
+            icon: <X size={13} />,
+            onClick: () => {
+              closeDatabase(conn, database)
+              onDatabaseClosed(conn, database)
+            },
+          }
         : {
             label: 'Veritabanını Aç',
             icon: <FolderOpen size={13} />,

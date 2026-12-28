@@ -90,7 +90,7 @@ export function DataGrid({
   const [inspector, setInspector] = useState<{ col: ResultColumn; value: CellValue; row: number; isInsert?: boolean; colIdx: number } | null>(null)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col: number; isInsert?: boolean; bulkOnly?: boolean } | null>(null)
   // Toplu seçim: satırlar görünen sıra numarasıyla, sütunlar indeksle, hücreler (sıra * sütun sayısı + sütun) ile tutulur
-  const [picked, setPicked] = useState<{ kind: 'rows' | 'cols' | 'cells'; set: Set<number> } | null>(null)
+  const [picked, setPicked] = useState<{ kind: 'rows' | 'cols' | 'cells'; set: Set<number>; all?: boolean } | null>(null)
   // Seçili hücrelere toplu değer yazma kutusu
   const [bulk, setBulk] = useState<{ draft: string; isNull: boolean } | null>(null)
   const anchorRef = useRef<number | null>(null)
@@ -433,7 +433,7 @@ export function DataGrid({
     setPicked(
       picked?.kind === 'rows' && picked.set.size === totalDisplayRows
         ? null
-        : { kind: 'rows', set: new Set(Array.from({ length: totalDisplayRows }, (_, i) => i)) }
+        : { kind: 'rows', all: true, set: new Set(Array.from({ length: totalDisplayRows }, (_, i) => i)) }
     )
   }
 
@@ -525,10 +525,29 @@ export function DataGrid({
       .map((l) => valueAt(l.display, colIdx))
       .filter((v) => v !== null && v !== undefined)
 
+  // Başlık satırıyla, Excel'e sütun sütun yapışan sekmeli metin
+  const copyWithHeader = (lines: { display: number; cols: number[] }[]) => {
+    if (lines.length === 0) return
+    const cols = [...new Set(lines.flatMap((l) => l.cols))].sort((a, b) => a - b)
+    const quote = (s: string) => (/[\t\r\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
+    const body = lines.map((l) =>
+      cols.map((c) => (l.cols.includes(c) ? quote(asText(valueAt(l.display, c))) : '')).join('\t')
+    )
+    const text = [cols.map((c) => quote(columns[c].name)).join('\t'), ...body].join('\n')
+    // uygulama içine yapıştırırken başlık satırı veri sayılmaz
+    rememberCopy(text, {
+      columns: cols.map((c) => columns[c].name),
+      rows: lines.map((l) => cols.map((c) => valueAt(l.display, c))),
+    })
+    copyText(text, `${lines.length} satır (sütun başlıklarıyla)`)
+  }
+
   // Tek sütun -> "a, b, c"; çok sütun -> Excel'e yapışan sekmeli metin
   const copySelection = (mode: 'auto' | 'comma' = 'auto') => {
     const lines = selectionLines()
     if (lines.length === 0) return
+    // Ctrl+A ile tümü seçiliyse başlıklar da alınır
+    if (mode === 'auto' && picked?.all) return copyWithHeader(lines)
     if (singleCol !== null) {
       const values = columnValues(singleCol)
       const joined = values.map(String).join(', ')
@@ -1088,6 +1107,14 @@ export function DataGrid({
                   setContextMenu(null)
                 }}
               />
+              <MenuItem
+                icon={<Copy size={13} />}
+                label="Sütun Başlıklarıyla Kopyala"
+                onClick={() => {
+                  copyWithHeader(selectionLines())
+                  setContextMenu(null)
+                }}
+              />
               {singleCol === null && (
                 <MenuItem
                   icon={<Copy size={13} />}
@@ -1134,6 +1161,19 @@ export function DataGrid({
               setContextMenu(null)
             }}
           />
+          {!picked && (
+            <MenuItem
+              icon={<Copy size={13} />}
+              label="Satırı Başlıklarıyla Kopyala"
+              onClick={() => {
+                const display = contextMenu.isInsert
+                  ? filteredRowIndices.length + contextMenu.row
+                  : filteredRowIndices.indexOf(contextMenu.row)
+                copyWithHeader([{ display, cols: columns.map((_, i) => i) }])
+                setContextMenu(null)
+              }}
+            />
+          )}
           <MenuItem
             icon={<Code2 size={13} />}
             label="Satırı JSON Olarak Kopyala"
