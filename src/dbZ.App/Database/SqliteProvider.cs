@@ -338,23 +338,36 @@ public sealed class SqliteProvider : IDatabaseProvider
             var hasKey = Columns(conn, request.Table).Any(c => c.IsPrimaryKey);
             var commands = new List<(char Kind, string Sql, List<object> Args)>();
 
-            void Add(char kind, Func<Func<object?, string>, string> build)
+            var columns = await RowMatch.ColumnsAsync(conn, table, ct);
+            (Type, string) Kind(string name) => columns.GetValueOrDefault(name, (typeof(object), ""));
+
+            void Add(char kind, Func<Func<string, object?, string>, string> build)
             {
                 var args = new List<object>();
-                var sql = build(value =>
+                var sql = build((name, value) =>
                 {
-                    args.Add(Param(value));
+                    var bound = RowMatch.Bind(value, Kind(name));
+                    args.Add(bound is byte[] ? bound : Param(value));
                     return $"@p{args.Count - 1}";
                 });
                 commands.Add((kind, sql, args));
-                preview.AppendLine(build(Literal) + ";");
+                preview.AppendLine(build((_, value) => Literal(value)) + ";");
             }
 
-            string Where(Dictionary<string, object?> keys, Func<object?, string> value)
+            string Match(string name, object? raw, Func<string, object?, string> value)
             {
-                var match = string.Join(" AND ", keys.Select(kv => ReaderHelper.UnwrapJsonValue(kv.Value) is null or DBNull
-                    ? $"{Quote(kv.Key)} IS NULL"
-                    : $"{Quote(kv.Key)} = {value(kv.Value)}").ToList());
+                var column = Quote(name);
+                if (ReaderHelper.UnwrapJsonValue(raw) is null or DBNull) return $"{column} IS NULL";
+                var exact = $"{column} = {value(name, raw)}";
+                // tarih metni "…10:00:00.000" gibi saklanmış olabilir
+                return Kind(name).Item2.Contains("date") || Kind(name).Item2.Contains("time")
+                    ? $"({exact} OR julianday({column}) = julianday({value(name, raw)}))"
+                    : exact;
+            }
+
+            string Where(Dictionary<string, object?> keys, Func<string, object?, string> value)
+            {
+                var match = string.Join(" AND ", keys.Select(kv => Match(kv.Key, kv.Value, value)).ToList());
                 // Anahtarsız tabloda aynı satırdan birkaç tane olabilir: yalnızca biri etkilensin
                 return hasKey ? match : $"rowid = (SELECT rowid FROM {table} WHERE {match} LIMIT 1)";
             }
@@ -362,11 +375,11 @@ public sealed class SqliteProvider : IDatabaseProvider
             foreach (var ins in request.Inserts)
                 Add('i', v => ins.Count == 0
                     ? $"INSERT INTO {table} DEFAULT VALUES"
-                    : $"INSERT INTO {table} ({string.Join(", ", ins.Keys.Select(Quote))}) VALUES ({string.Join(", ", ins.Values.Select(v).ToList())})");
+                    : $"INSERT INTO {table} ({string.Join(", ", ins.Keys.Select(Quote))}) VALUES ({string.Join(", ", ins.Select(kv => v(kv.Key, kv.Value)).ToList())})");
             foreach (var upd in request.Updates.Where(u => u.Values.Count > 0))
                 Add('u', v =>
                 {
-                    var sets = string.Join(", ", upd.Values.Select(kv => $"{Quote(kv.Key)} = {v(kv.Value)}").ToList());
+                    var sets = string.Join(", ", upd.Values.Select(kv => $"{Quote(kv.Key)} = {v(kv.Key, kv.Value)}").ToList());
                     return $"UPDATE {table} SET {sets} WHERE {Where(upd.Keys, v)}";
                 });
             foreach (var del in request.Deletes)
@@ -383,6 +396,7 @@ public sealed class SqliteProvider : IDatabaseProvider
                 cmd.CommandText = sql;
                 for (var i = 0; i < args.Count; i++) cmd.Parameters.AddWithValue($"@p{i}", args[i]);
                 var affected = cmd.ExecuteNonQuery();
+                if (kind != 'i') RowMatch.RequireRow(affected);
                 if (kind == 'i') result.Inserted += affected;
                 else if (kind == 'u') result.Updated += affected;
                 else result.Deleted += affected;

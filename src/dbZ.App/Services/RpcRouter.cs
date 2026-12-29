@@ -251,6 +251,7 @@ public sealed class RpcRouter
                 _inflight[reqId] = cts;
                 // sorgu sekmesi kendi bağlantısını kullanır; diğer çağrılarda oturum yoktur
                 QuerySessions.Use(GetString(p, "sessionId"), conn.Id, db);
+                ReaderHelper.FullValues.Value = p.TryGetProperty("fullValues", out var whole) && whole.ValueKind == JsonValueKind.True;
                 try
                 {
                     var res = await GetProvider(conn.Engine).ExecuteQueryAsync(conn, db, sql, maxRows, reqId, cts.Token);

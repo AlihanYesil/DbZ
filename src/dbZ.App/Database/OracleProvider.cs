@@ -534,6 +534,7 @@ public sealed class OracleProvider : IDatabaseProvider
                 await using var cmd = Command(conn, sql, args.Select((a, i) => ($"p{i}", (object?)a)).ToArray());
                 cmd.Transaction = tx;
                 var affected = await cmd.ExecuteNonQueryAsync(ct);
+                if (kind != 'i') RowMatch.RequireRow(affected);
                 if (kind == 'i') result.Inserted += affected;
                 else if (kind == 'u') result.Updated += affected;
                 else result.Deleted += affected;

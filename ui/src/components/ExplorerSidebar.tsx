@@ -348,7 +348,7 @@ export function ExplorerSidebar({
   }
 
   const readRows = async (t: TableRef, sql: string, maxRows: number) => {
-    const res = await rpc<QueryResult>('query.execute', { connectionId: t.conn.id, database: t.database, sql, maxRows, noHistory: true, requestId: `xl_${Date.now()}` })
+    const res = await rpc<QueryResult>('query.execute', { connectionId: t.conn.id, database: t.database, sql, maxRows, noHistory: true, fullValues: true, requestId: `xl_${Date.now()}` })
     if (!res.ok) throw new Error(res.error || 'Sorgu başarısız')
     return res
   }

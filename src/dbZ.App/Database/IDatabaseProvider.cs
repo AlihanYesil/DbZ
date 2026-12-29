@@ -21,6 +21,11 @@ public interface IDatabaseProvider
 
 public static class ReaderHelper
 {
+    /// <summary>Dışa aktarma ister: ikili veriler kısaltılmaz.</summary>
+    public static readonly AsyncLocal<bool> FullValues = new();
+
+    private const int BinaryShown = 8192;
+
     public static (List<ResultColumn> Columns, List<object?[]> Rows, bool Truncated) ReadResultSet(
         DbDataReader reader, int maxRows, CancellationToken ct)
     {
@@ -31,7 +36,9 @@ public static class ReaderHelper
         {
             var dataType = "";
             try { dataType = reader.GetDataTypeName(i); } catch { }
-            var fieldType = reader.GetFieldType(i);
+            Type? known = null;
+            try { known = reader.GetFieldType(i); } catch { }
+            var fieldType = known ?? typeof(object);
             var lowerType = dataType.ToLowerInvariant();
 
             columns.Add(new ResultColumn
@@ -61,7 +68,8 @@ public static class ReaderHelper
                 break;
             }
 
-            reader.GetValues(raw);
+            try { reader.GetValues(raw); }
+            catch { for (var i = 0; i < fieldCount; i++) raw[i] = ReadValue(reader, i); }
             var row = new object?[fieldCount];
             for (var i = 0; i < fieldCount; i++)
             {
@@ -71,6 +79,28 @@ public static class ReaderHelper
         }
 
         return (columns, rows, truncated);
+    }
+
+    // .NET türüne sığmayan değerler (büyük decimal, CLR türleri) sağlayıcıya özgü biçimde okunur
+    private static object ReadValue(DbDataReader reader, int i)
+    {
+        if (reader.IsDBNull(i)) return DBNull.Value;
+        try { return reader.GetValue(i); }
+        catch (Exception first)
+        {
+            try
+            {
+                var type = reader.GetDataTypeName(i).ToLowerInvariant();
+                if (reader is Microsoft.Data.SqlClient.SqlDataReader sql)
+                {
+                    if (type is "decimal" or "numeric") return sql.GetSqlDecimal(i).ToString();
+                    return sql.GetSqlBytes(i).Value; // geography, geometry, hierarchyid
+                }
+                if (reader is MySqlConnector.MySqlDataReader my && type.StartsWith("decimal")) return my.GetMySqlDecimal(i).ToString();
+                return reader.GetProviderSpecificValue(i).ToString() ?? "";
+            }
+            catch { return "(okunamadı: " + first.Message.Split('\n')[0] + ")"; }
+        }
     }
 
     public static object? NormalizeValue(object? val)
@@ -83,16 +113,17 @@ public static class ReaderHelper
                 val is float f && (float.IsNaN(f) || float.IsInfinity(f)) ? f.ToString() :
                 val is decimal m ? m.ToString(System.Globalization.CultureInfo.InvariantCulture) :
                 val is long l && Math.Abs(l) > 9007199254740991L ? l.ToString() : // preserve JS int64 precision
+                val is ulong u && u > 9007199254740991UL ? u.ToString() :
                 val,
             Guid g => g.ToString(),
             DateTime dt => dt.Kind == DateTimeKind.Unspecified
-                ? dt.ToString("yyyy-MM-dd HH:mm:ss.fff").TrimEnd('0').TrimEnd('.')
+                ? dt.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", System.Globalization.CultureInfo.InvariantCulture)
                 : dt.ToString("o"),
             DateTimeOffset dto => dto.ToString("o"),
             DateOnly d => d.ToString("yyyy-MM-dd"),
-            TimeOnly t => t.ToString("HH:mm:ss.fff"),
+            TimeOnly t => t.ToString("HH:mm:ss.FFFFFFF", System.Globalization.CultureInfo.InvariantCulture),
             TimeSpan ts => ts.ToString(),
-            byte[] bytes => bytes.Length <= 64
+            byte[] bytes => FullValues.Value || bytes.Length <= BinaryShown
                 ? $"0x{Convert.ToHexString(bytes)}"
                 : $"0x{Convert.ToHexString(bytes.AsSpan(0, 32))}… ({bytes.Length:N0} B)",
             _ => val.ToString(),

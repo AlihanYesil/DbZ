@@ -559,6 +559,7 @@ public sealed class PostgresProvider : IDatabaseProvider
             await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = 0 };
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
 
+            await ReadExoticAsTextAsync(cmd, ct);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             if (reader.FieldCount > 0)
             {
@@ -656,6 +657,7 @@ public sealed class PostgresProvider : IDatabaseProvider
             List<ResultColumn> cols;
             List<object?[]> rows;
             bool truncated;
+            await ReadExoticAsTextAsync(cmd, ct);
             await using (var reader = await cmd.ExecuteReaderAsync(ct))
             {
                 (cols, rows, truncated) = ReaderHelper.ReadResultSet(reader, pageSize, ct);
@@ -695,6 +697,30 @@ public sealed class PostgresProvider : IDatabaseProvider
                 Error = ex.Message,
             };
         }
+    }
+
+    // Npgsql'in okuyamadığı (enum, ay içeren interval, büyük numeric) ya da sınıf adı gösterdiği (dizi)
+    // sütunlar sunucudan metin olarak istenir. SchemaOnly sorguyu çalıştırmaz; yalnızca tek deyimde denenir.
+    private static async Task ReadExoticAsTextAsync(NpgsqlCommand cmd, CancellationToken ct)
+    {
+        if (cmd.CommandText.TrimEnd().TrimEnd(';').Contains(';')) return;
+        bool[] text;
+        await using (var schema = await cmd.ExecuteReaderAsync(System.Data.CommandBehavior.SchemaOnly, ct))
+        {
+            text = new bool[schema.FieldCount];
+            for (var i = 0; i < text.Length; i++)
+            {
+                try
+                {
+                    var type = schema.GetDataTypeName(i);
+                    text[i] = type.StartsWith("-") || schema.GetFieldType(i) == typeof(object) || type.EndsWith("[]") || type.StartsWith("numeric") || type.StartsWith("interval")
+                        || type.StartsWith("bit") || schema.GetPostgresType(i) is Npgsql.PostgresTypes.PostgresCompositeType
+                        or Npgsql.PostgresTypes.PostgresMultirangeType or Npgsql.PostgresTypes.PostgresEnumType;
+                }
+                catch { text[i] = true; }  // türü bilinmeyen sütun
+            }
+        }
+        if (text.Contains(true)) cmd.UnknownResultTypeList = text;
     }
 
     // Metin değerin türünü sunucu sütundan çıkarsın: date, timestamp, uuid, json, enum sütunları "text" kabul etmez
@@ -752,6 +778,24 @@ public sealed class PostgresProvider : IDatabaseProvider
             await conn.OpenAsync(ct);
             await using var tx = await conn.BeginTransactionAsync(ct);
             int inserted = 0, updated = 0, deleted = 0;
+            var columns = await RowMatch.ColumnsAsync(conn, fullName, ct);
+            object Bind(string name, object? value) => RowMatch.Bind(value, columns.GetValueOrDefault(name, (typeof(object), "")));
+            // Eşleştirmede değer metin gider, sunucu sütun türüne çevirir (real = 0.1 gibi karşılaştırmalar tutsun)
+            object Key(string name, object? value) => Bind(name, value) is var v && v is byte[] ? v : RowMatch.Text(v);
+            // '=' işleci olmayan türler
+            string Column(string name) => columns.GetValueOrDefault(name).Name is "json" or "xml" or "point" or "line" or "lseg" or "box" or "path" or "polygon" or "circle"
+                ? $"{QuoteIdent(name)}::text"
+                : QuoteIdent(name);
+            // Anahtarsız tabloda aynı satırdan birkaç tane olabilir: yalnızca biri etkilensin
+            bool single;
+            await using (var keyless = new NpgsqlCommand("SELECT c.relkind = 'r' AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary) FROM pg_class c WHERE c.oid = to_regclass(@t)", conn, tx))
+            {
+                keyless.Parameters.AddWithValue("t", fullName);
+                single = await keyless.ExecuteScalarAsync(ct) is true;
+            }
+            string Where(List<string> parts) => single
+                ? $"ctid = (SELECT ctid FROM {fullName} WHERE {string.Join(" AND ", parts)} LIMIT 1)"
+                : string.Join(" AND ", parts);
 
             foreach (var ins in request.Inserts)
             {
@@ -770,7 +814,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                         var pn = $"@p{i++}";
                         colNames.Add(QuoteIdent(kv.Key));
                         pNames.Add(pn);
-                        AddValue(cmd, pn, ReaderHelper.UnwrapJsonValue(kv.Value) ?? DBNull.Value);
+                        AddValue(cmd, pn, Bind(kv.Key, kv.Value));
                     }
                     cmd.CommandText = $"INSERT INTO {fullName} ({string.Join(", ", colNames)}) VALUES ({string.Join(", ", pNames)})";
                 }
@@ -787,7 +831,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                 {
                     var pn = $"@s{i++}";
                     setParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                    AddValue(cmd, pn, ReaderHelper.UnwrapJsonValue(kv.Value) ?? DBNull.Value);
+                    AddValue(cmd, pn, Bind(kv.Key, kv.Value));
                 }
                 var whereParts = new List<string>();
                 foreach (var kv in upd.Keys)
@@ -800,12 +844,14 @@ public sealed class PostgresProvider : IDatabaseProvider
                     else
                     {
                         var pn = $"@w{i++}";
-                        whereParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                        AddValue(cmd, pn, val);
+                        whereParts.Add($"{Column(kv.Key)} = {pn}");
+                        AddValue(cmd, pn, Key(kv.Key, kv.Value));
                     }
                 }
-                cmd.CommandText = $"UPDATE {fullName} SET {string.Join(", ", setParts)} WHERE {string.Join(" AND ", whereParts)}";
-                updated += await cmd.ExecuteNonQueryAsync(ct);
+                cmd.CommandText = $"UPDATE {fullName} SET {string.Join(", ", setParts)} WHERE {Where(whereParts)}";
+                var affected = await cmd.ExecuteNonQueryAsync(ct);
+                RowMatch.RequireRow(affected);
+                updated += affected;
             }
 
             foreach (var del in request.Deletes)
@@ -823,12 +869,14 @@ public sealed class PostgresProvider : IDatabaseProvider
                     else
                     {
                         var pn = $"@d{i++}";
-                        whereParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                        AddValue(cmd, pn, val);
+                        whereParts.Add($"{Column(kv.Key)} = {pn}");
+                        AddValue(cmd, pn, Key(kv.Key, kv.Value));
                     }
                 }
-                cmd.CommandText = $"DELETE FROM {fullName} WHERE {string.Join(" AND ", whereParts)}";
-                deleted += await cmd.ExecuteNonQueryAsync(ct);
+                cmd.CommandText = $"DELETE FROM {fullName} WHERE {Where(whereParts)}";
+                var affected = await cmd.ExecuteNonQueryAsync(ct);
+                RowMatch.RequireRow(affected);
+                deleted += affected;
             }
 
             await tx.CommitAsync(ct);

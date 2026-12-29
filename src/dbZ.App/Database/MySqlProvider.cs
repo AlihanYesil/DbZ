@@ -427,40 +427,65 @@ public sealed class MySqlProvider : IDatabaseProvider
         var fullName = $"{Quote(request.Schema)}.{Quote(request.Table)}";
         var preview = new StringBuilder();
         var commands = new List<(char Kind, string Sql, List<object> Args)>();
+        var columns = new Dictionary<string, (Type Type, string Name)>();
+        (Type, string) Kind(string name) => columns.GetValueOrDefault(name, (typeof(object), ""));
 
         // Aynı deyim hem parametreli (çalıştırma) hem sabitli (önizleme) üretilir
-        void Add(char kind, Func<Func<object?, string>, string> build)
+        void Add(char kind, Func<Func<string, object?, string>, string> build)
         {
             var args = new List<object>();
-            var sql = build(value =>
+            var sql = build((name, value) =>
             {
-                args.Add(ReaderHelper.UnwrapJsonValue(value) ?? DBNull.Value);
+                args.Add(RowMatch.Bind(value, Kind(name)));
                 return $"@p{args.Count - 1}";
             });
             commands.Add((kind, sql, args));
-            preview.AppendLine(build(Literal) + ";");
+            preview.AppendLine(build((_, value) => Literal(value)) + ";");
         }
 
         static bool IsNull(object? v) => ReaderHelper.UnwrapJsonValue(v) is null or DBNull;
-        string Where(Dictionary<string, object?> keys, Func<object?, string> value) =>
-            string.Join(" AND ", keys.Select(kv => IsNull(kv.Value) ? $"{Quote(kv.Key)} IS NULL" : $"{Quote(kv.Key)} = {value(kv.Value)}"));
+        string Match(string name, object? raw, Func<string, object?, string> value)
+        {
+            var column = Quote(name);
+            if (IsNull(raw)) return $"{column} IS NULL";
+            var p = value(name, raw);
+            return Kind(name).Item2 switch
+            {
+                // FLOAT ekrana yuvarlanmış gelir, birebir eşitlik tutmaz
+                "float" => $"ABS({column} - {p}) <= ABS({value(name, raw)}) * 0.000005",
+                "json" => $"CAST({column} AS CHAR) = {p}",
+                _ => $"{column} = {p}",
+            };
+        }
+        string Where(Dictionary<string, object?> keys, Func<string, object?, string> value) =>
+            string.Join(" AND ", keys.Select(kv => Match(kv.Key, kv.Value, value)).ToList());
+
+        void Build()
+        {
 
         foreach (var ins in request.Inserts)
-            Add('i', v => $"INSERT INTO {fullName} ({string.Join(", ", ins.Keys.Select(Quote))}) VALUES ({string.Join(", ", ins.Values.Select(v))})");
+            Add('i', v => $"INSERT INTO {fullName} ({string.Join(", ", ins.Keys.Select(Quote))}) VALUES ({string.Join(", ", ins.Select(kv => v(kv.Key, kv.Value)).ToList())})");
         foreach (var upd in request.Updates.Where(u => u.Values.Count > 0))
             Add('u', v =>
             {
-                var sets = string.Join(", ", upd.Values.Select(kv => $"{Quote(kv.Key)} = {v(kv.Value)}").ToList());
+                var sets = string.Join(", ", upd.Values.Select(kv => $"{Quote(kv.Key)} = {v(kv.Key, kv.Value)}").ToList());
                 return $"UPDATE {fullName} SET {sets} WHERE {Where(upd.Keys, v)} LIMIT 1";
             });
         foreach (var del in request.Deletes)
             Add('d', v => $"DELETE FROM {fullName} WHERE {Where(del, v)} LIMIT 1");
+        }
 
-        if (previewOnly) return new DataChangesResult { Ok = true, PreviewSql = preview.ToString() };
+        if (previewOnly)
+        {
+            Build();
+            return new DataChangesResult { Ok = true, PreviewSql = preview.ToString() };
+        }
 
         try
         {
             await using var conn = await OpenAsync(profile, request.Database, ct);
+            columns = await RowMatch.ColumnsAsync(conn, fullName, ct);
+            Build();
             await using var tx = await conn.BeginTransactionAsync(ct);
             var result = new DataChangesResult { Ok = true, PreviewSql = preview.ToString() };
             foreach (var (kind, sql, args) in commands)
@@ -468,6 +493,7 @@ public sealed class MySqlProvider : IDatabaseProvider
                 await using var cmd = new MySqlCommand(sql, conn, tx);
                 for (var i = 0; i < args.Count; i++) cmd.Parameters.AddWithValue($"@p{i}", args[i]);
                 var affected = await cmd.ExecuteNonQueryAsync(ct);
+                if (kind != 'i') RowMatch.RequireRow(affected);
                 if (kind == 'i') result.Inserted += affected;
                 else if (kind == 'u') result.Updated += affected;
                 else result.Deleted += affected;

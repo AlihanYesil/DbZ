@@ -111,7 +111,10 @@ async function eachPage(t: TableRef, table: Table, select: string, onPage: (rows
 /** later verilirse yabancı anahtar ve trigger'lar oraya yazılır (tüm veritabanı yedeği sona koyar). */
 export async function dumpTableSql(t: TableRef, withData: boolean, later?: string[]): Promise<string> {
   const e = t.conn.engine
-  const target = qualified(t)
+  // MySQL'de şema = veritabanı: betikte ad yazılırsa başka veritabanına yüklenen yedek kaynağa yazar
+  const local = (schema: string, name: string) =>
+    e === 'mysql' && schema === t.schema ? quoteIdent(name, e) : `${quoteIdent(schema, e)}.${quoteIdent(name, e)}`
+  const target = local(t.schema, t.name)
   const out: string[] = [`-- ${t.database}.${t.schema}.${t.name} (${withData ? 'yapı ve veri' : 'yalnızca yapı'})`]
   // SQL Server'da her adım ayrı GO grubudur
   const add = (sql: string, list = out) => {
@@ -149,7 +152,7 @@ export async function dumpTableSql(t: TableRef, withData: boolean, later?: strin
     const identity = columns.some((c) => c.identity)
     const overriding = e === 'postgres' && columns.some((c) => c.identity === 'always') ? ' OVERRIDING SYSTEM VALUE' : ''
     const head = `INSERT INTO ${target} (${columns.map((c) => quoteIdent(c.name, e)).join(', ')})${overriding} VALUES\n`
-    const select = `SELECT ${columns.map((c, i) => `${selectExpr(c, e)} AS c${i}`).join(', ')} FROM ${target}`
+    const select = `SELECT ${columns.map((c, i) => `${selectExpr(c, e)} AS c${i}`).join(', ')} FROM ${qualified(t)}`
     await eachPage(t, table, select, (rows) => {
       const insert = head + rows.map((r) => `(${r.map((v, i) => literal(v, columns[i], e, columns[i], e)).join(', ')})`).join(',\n') + ';'
       add(e === 'mssql' && identity ? `SET IDENTITY_INSERT ${target} ON;\n${insert}\nSET IDENTITY_INSERT ${target} OFF;` : insert)
@@ -168,7 +171,7 @@ export async function dumpTableSql(t: TableRef, withData: boolean, later?: strin
     const list = (cols: string[]) => cols.map((c) => quoteIdent(c, e)).join(', ')
     const action = (a: string) => (a === 'RESTRICT' && e === 'mssql' ? 'NO ACTION' : a)
     add(
-      `ALTER TABLE ${target} ADD CONSTRAINT ${quoteIdent(f.name, e)} FOREIGN KEY (${list(f.columns)}) REFERENCES ${quoteIdent(f.refSchema, e)}.${quoteIdent(f.refTable, e)} (${list(f.refColumns)}) ON DELETE ${action(f.onDelete)} ON UPDATE ${action(f.onUpdate)}`,
+      `ALTER TABLE ${target} ADD CONSTRAINT ${quoteIdent(f.name, e)} FOREIGN KEY (${list(f.columns)}) REFERENCES ${local(f.refSchema, f.refTable)} (${list(f.refColumns)}) ON DELETE ${action(f.onDelete)} ON UPDATE ${action(f.onUpdate)}`,
       later
     )
   }

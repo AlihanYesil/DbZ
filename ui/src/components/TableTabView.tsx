@@ -525,6 +525,7 @@ export function TableTabView({
       database,
       sql,
       maxRows: 1_048_575,
+      fullValues: true,
       requestId: `xl_${Date.now()}`,
     })
     if (!res.ok) throw new Error(res.error || 'Sorgu başarısız')

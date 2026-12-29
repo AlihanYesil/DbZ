@@ -711,7 +711,13 @@ public sealed class SqlServerProvider : IDatabaseProvider
             await using var conn = new SqlConnection(BuildConnectionString(profile, request.Database));
             await conn.OpenAsync(ct);
 
-            var dataSql = $"SELECT * FROM {fullName}{whereSql}{orderSql} OFFSET {offset} ROWS FETCH NEXT {pageSize} ROWS ONLY";
+            // mekânsal ve hierarchyid türleri istemcide okunamaz: metin olarak istenir
+            var types = await RowMatch.ColumnsAsync(conn, fullName, ct);
+            static bool Spatial(string type) => type.EndsWith("geography") || type.EndsWith("geometry") || type.EndsWith("hierarchyid");
+            var select = types.Values.Any(t => Spatial(t.Name))
+                ? string.Join(", ", types.Select(t => Spatial(t.Value.Name) ? $"{QuoteIdent(t.Key)}.ToString() AS {QuoteIdent(t.Key)}" : QuoteIdent(t.Key)))
+                : "*";
+            var dataSql = $"SELECT {select} FROM {fullName}{whereSql}{orderSql} OFFSET {offset} ROWS FETCH NEXT {pageSize} ROWS ONLY";
             await using var cmd = new SqlCommand(dataSql, conn) { CommandTimeout = 0 };
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
 
@@ -807,6 +813,27 @@ public sealed class SqlServerProvider : IDatabaseProvider
             await conn.OpenAsync(ct);
             await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
             int inserted = 0, updated = 0, deleted = 0;
+            var columns = await RowMatch.ColumnsAsync(conn, fullName, ct, tx);
+            object Bind(string name, object? value) => RowMatch.Bind(value, columns.GetValueOrDefault(name, (typeof(object), "")));
+            // '=' ile karşılaştırılamayan türler metne ya da bayta çevrilir
+            string Column(string name) => columns.GetValueOrDefault(name).Name switch
+            {
+                "text" or "ntext" or "xml" => $"CAST({QuoteIdent(name)} AS nvarchar(max))",
+                "image" => $"CAST({QuoteIdent(name)} AS varbinary(max))",
+                var t when t != null && (t.EndsWith("geography") || t.EndsWith("geometry") || t.EndsWith("hierarchyid")) => $"{QuoteIdent(name)}.ToString()",
+                _ => QuoteIdent(name),
+            };
+            // trigger'ların yazdıkları sayılmasın diye @@ROWCOUNT okunur
+            async Task<int> Run(SqlCommand command)
+            {
+                var count = command.Parameters.Add("@rc", System.Data.SqlDbType.Int);
+                count.Direction = System.Data.ParameterDirection.Output;
+                command.CommandText += "; SET @rc = @@ROWCOUNT";
+                await command.ExecuteNonQueryAsync(ct);
+                var affected = count.Value is int n ? n : 0;
+                RowMatch.RequireRow(affected);
+                return affected;
+            }
 
             foreach (var ins in request.Inserts)
             {
@@ -825,7 +852,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
                         var pn = $"@p{i++}";
                         colNames.Add(QuoteIdent(kv.Key));
                         pNames.Add(pn);
-                        cmd.Parameters.AddWithValue(pn, ReaderHelper.UnwrapJsonValue(kv.Value) ?? DBNull.Value);
+                        cmd.Parameters.AddWithValue(pn, Bind(kv.Key, kv.Value));
                     }
                     cmd.CommandText = $"INSERT INTO {fullName} ({string.Join(", ", colNames)}) VALUES ({string.Join(", ", pNames)})";
                 }
@@ -842,7 +869,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
                 {
                     var pn = $"@s{i++}";
                     setParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                    cmd.Parameters.AddWithValue(pn, ReaderHelper.UnwrapJsonValue(kv.Value) ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue(pn, Bind(kv.Key, kv.Value));
                 }
                 var whereParts = new List<string>();
                 foreach (var kv in upd.Keys)
@@ -855,12 +882,12 @@ public sealed class SqlServerProvider : IDatabaseProvider
                     else
                     {
                         var pn = $"@w{i++}";
-                        whereParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                        cmd.Parameters.AddWithValue(pn, val);
+                        whereParts.Add($"{Column(kv.Key)} = {pn}");
+                        cmd.Parameters.AddWithValue(pn, Bind(kv.Key, kv.Value));
                     }
                 }
-                cmd.CommandText = $"UPDATE {fullName} SET {string.Join(", ", setParts)} WHERE {string.Join(" AND ", whereParts)}";
-                updated += await cmd.ExecuteNonQueryAsync(ct);
+                cmd.CommandText = $"UPDATE TOP (1) {fullName} SET {string.Join(", ", setParts)} WHERE {string.Join(" AND ", whereParts)}";
+                updated += await Run(cmd);
             }
 
             foreach (var del in request.Deletes)
@@ -878,12 +905,12 @@ public sealed class SqlServerProvider : IDatabaseProvider
                     else
                     {
                         var pn = $"@d{i++}";
-                        whereParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                        cmd.Parameters.AddWithValue(pn, val);
+                        whereParts.Add($"{Column(kv.Key)} = {pn}");
+                        cmd.Parameters.AddWithValue(pn, Bind(kv.Key, kv.Value));
                     }
                 }
-                cmd.CommandText = $"DELETE FROM {fullName} WHERE {string.Join(" AND ", whereParts)}";
-                deleted += await cmd.ExecuteNonQueryAsync(ct);
+                cmd.CommandText = $"DELETE TOP (1) FROM {fullName} WHERE {string.Join(" AND ", whereParts)}";
+                deleted += await Run(cmd);
             }
 
             await tx.CommitAsync(ct);
