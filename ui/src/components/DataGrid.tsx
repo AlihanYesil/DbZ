@@ -193,7 +193,7 @@ function Grid({
   const [selectedCell, setSelectedCell] = useState<{ row: number; col: number; isInsert?: boolean } | null>(null)
   const [editing, setEditing] = useState<{ row: number; col: number; isInsert?: boolean; draft: string; isNull: boolean } | null>(null)
   const [inspector, setInspector] = useState<{ col: ResultColumn; value: CellValue; row: number; isInsert?: boolean; colIdx: number } | null>(null)
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col: number; isInsert?: boolean; bulkOnly?: boolean } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col: number; isInsert?: boolean; bulkOnly?: boolean; text?: string } | null>(null)
   // Toplu seçim: satırlar görünen sıra numarasıyla, sütunlar indeksle, hücreler (sıra * sütun sayısı + sütun) ile tutulur
   const [picked, setPicked] = useState<{ kind: 'rows' | 'cols' | 'cells'; set: Set<number>; all?: boolean } | null>(null)
   // Seçili hücrelere toplu değer yazma kutusu
@@ -439,7 +439,17 @@ function Grid({
       openFind()
       return
     }
-    if (selectedCell && !e.altKey && (!picked || picked.kind === 'cells') && navigate(e)) return
+    const selectedText = window.getSelection()?.toString()
+    if (e.key === 'Escape' && selectedText) {
+      e.preventDefault()
+      window.getSelection()?.removeAllRanges()
+      return
+    }
+    if (selectedCell && !e.altKey && (!picked || picked.kind === 'cells') && navigate(e)) {
+      // eski hücrede seçili kalan metin Ctrl+C'ye karışmasın
+      window.getSelection()?.removeAllRanges()
+      return
+    }
     if (picked) {
       // Delete: seçili satırlar; hücre seçiminde yanlışlıkla silinmesin diye Ctrl+Delete
       if (editable && e.key === 'Delete' && (mod || picked.kind === 'rows') && pickedRows.length > 0) {
@@ -698,6 +708,11 @@ function Grid({
   const startCellSelect = (display: number, col: number, e: React.MouseEvent) => {
     if (e.button !== 0) return
     window.getSelection()?.removeAllRanges()
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      // tarayıcı Shift + tıklamayla metin seçimini uzatmasın
+      e.preventDefault()
+      focusGrid()
+    }
     const here = { display, col }
     const { row, isInsert } = rowRef(display)
     const current = new Set(picked?.kind === 'cells' ? picked.set : [])
@@ -739,6 +754,7 @@ function Grid({
     const anchor = cellAnchorRef.current
     if (!drag || !anchor || !(e.buttons & 1)) return
     if (!picked && anchor.display === display && anchor.col === col) return
+    window.getSelection()?.removeAllRanges()
     setPicked({ kind: 'cells', set: rectKeys(anchor, { display, col }, drag.base) })
   }
 
@@ -1264,7 +1280,9 @@ function Grid({
                           e.preventDefault()
                           if (!isPicked(vRow.index, colIdx)) setPicked(null)
                           setSelectedCell({ row: dataIdx, col: colIdx, isInsert })
-                          setContextMenu({ x: e.clientX, y: e.clientY, row: dataIdx, col: colIdx, isInsert })
+                          const chosen = window.getSelection()
+                          const text = chosen?.anchorNode && e.currentTarget.contains(chosen.anchorNode) ? chosen.toString() : ''
+                          setContextMenu({ x: e.clientX, y: e.clientY, row: dataIdx, col: colIdx, isInsert, text })
                         }}
                       >
                         {isEditing ? (
@@ -1329,23 +1347,6 @@ function Grid({
                                 pasteText(text, { display: vRow.index, col: colIdx })
                               }}
                             />
-                            <button
-                              type="button"
-                              title={L('NULL yap')}
-                              className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0"
-                              style={{
-                                background: editing.isNull ? 'var(--err-soft)' : 'var(--bg-hover)',
-                                color: editing.isNull ? 'var(--err)' : 'var(--text-muted)',
-                              }}
-                              onMouseDown={(e) => {
-                                e.preventDefault()
-                                const nextNull = !editing.isNull
-                                setEditing({ ...editing, isNull: nextNull, draft: '' })
-                                stageLiveValue(editing.row, editing.col, Boolean(editing.isInsert), '', nextNull)
-                              }}
-                            >
-                              NULL
-                            </button>
                             {isDateType(col.dataType) && !(engine === 'mssql' && col.dataType === 'timestamp') && (
                               <DatePick
                                 draft={editing.isNull ? '' : editing.draft}
@@ -1404,7 +1405,8 @@ function Grid({
                           </span>
                         ) : (
                           <span
-                            className="truncate w-full tabular-nums"
+                            // tek hücre içinde sürükleyince metin seçilir; başka hücreye geçince hücre seçimi başlar
+                            className={`truncate w-full tabular-nums ${picked ? '' : 'select-text'}`}
                             style={{
                               textAlign: col.isNumeric ? 'right' : 'left',
                               color: col.isNumeric
@@ -1467,6 +1469,19 @@ function Grid({
                   </>
                 )
               })()}
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+            </>
+          )}
+          {!contextMenu.bulkOnly && contextMenu.text && (
+            <>
+              <MenuItem
+                icon={<Copy size={13} />}
+                label={L('Seçili Metni Kopyala')}
+                onClick={() => {
+                  copyText(contextMenu.text ?? '', L('Seçili metin'))
+                  setContextMenu(null)
+                }}
+              />
               <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
             </>
           )}

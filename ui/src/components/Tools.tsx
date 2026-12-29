@@ -11,6 +11,8 @@ import { describeTable } from '../lib/tableDesign'
 import { listObjects } from '../lib/transfer'
 import { saveBinary } from '../lib/saveFile'
 import { fullTools, quoteIdent } from '../lib/utils'
+import { explainMonitorError } from '../lib/performance'
+import { PerformancePanel } from './PerformancePanel'
 import { L } from '../i18n'
 
 export type ToolKind = 'monitor' | 'search' | 'dump' | 'sync' | 'jobs'
@@ -57,7 +59,7 @@ export function ToolModal({ tool, onClose, ...rest }: Props) {
 type BodyProps = Omit<Props, 'tool'> & { busy: boolean; setBusy: (b: boolean) => void }
 
 const ErrorBox = ({ text }: { text: string }) =>
-  text ? <div className="rounded-lg p-2 break-words" style={{ background: 'var(--err-soft)', color: 'var(--err)' }}>{text}</div> : null
+  text ? <div className="rounded-lg p-2 break-words whitespace-pre-line" style={{ background: 'var(--err-soft)', color: 'var(--err)' }}>{text}</div> : null
 
 /** Bağlantı + veritabanı (+ şema) seçimi. */
 function useTarget(connections: ConnectionProfile[], initial: Props['initial'], filter: (c: ConnectionProfile) => boolean) {
@@ -149,13 +151,14 @@ function Grid({ head, rows, action }: { head: string[]; rows: CellValue[][]; act
   )
 }
 
-function Monitor({ connections, initial }: BodyProps) {
+function Monitor({ connections, initial, onOpenQuery, onClose }: BodyProps) {
   const usable = connections.filter((c) => sql(c) && c.engine !== 'sqlite')
   const [id, setId] = useState(() => (usable.some((c) => c.id === initial?.connectionId) ? initial!.connectionId : usable[0]?.id ?? ''))
   const [rows, setRows] = useState<CellValue[][]>([])
   const [error, setError] = useState('')
   const [auto, setAuto] = useState(false)
   const [asking, setAsking] = useState<CellValue>(null)
+  const [view, setView] = useState<'sessions' | 'performance'>('sessions')
   const conn = usable.find((c) => c.id === id)
 
   const load = async () => {
@@ -164,18 +167,19 @@ function Monitor({ connections, initial }: BodyProps) {
       setRows(await dbQuery(conn.id, conn.database, sessionsSql(conn.engine), 1000))
       setError('')
     } catch (e) {
-      setError((e as Error).message)
+      setError(explainMonitorError((e as Error).message))
     }
   }
 
   useEffect(() => {
     setRows([])
+    if (view !== 'sessions') return
     void load()
     if (!auto) return
     const timer = setInterval(() => void load(), 3000)
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, auto])
+  }, [id, auto, view])
 
   const kill = async (session: CellValue) => {
     setAsking(null)
@@ -194,12 +198,31 @@ function Monitor({ connections, initial }: BodyProps) {
         <select aria-label={L('İzlenecek bağlantı')} value={id} onChange={(e) => setId(e.target.value)} className={FIELD} style={STYLE}>
           {usable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <button type="button" onClick={() => void load()} className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]" title={L('Yenile')}><RefreshCw size={13} /></button>
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> {L('3 saniyede bir yenile')}</label>
-        <span style={{ color: 'var(--text-muted)' }}>{rows.length} {L('oturum')}</span>
+        <div role="tablist" className="flex rounded-lg border p-0.5" style={{ borderColor: 'var(--border)' }}>
+          {([['sessions', L('Oturumlar')], ['performance', L('Performans')]] as const).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => setView(key)} className="px-2.5 py-1 rounded-md font-medium" style={{ background: view === key ? 'var(--bg-active)' : undefined, color: view === key ? 'var(--accent)' : undefined }}>{label}</button>
+          ))}
+        </div>
+        {view === 'sessions' && (
+          <>
+            <button type="button" onClick={() => void load()} className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]" title={L('Yenile')}><RefreshCw size={13} /></button>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> {L('3 saniyede bir yenile')}</label>
+            <span style={{ color: 'var(--text-muted)' }}>{rows.length} {L('oturum')}</span>
+          </>
+        )}
       </div>
-      <ErrorBox text={error} />
-      <Grid
+      {view === 'performance' && conn && (
+        <PerformancePanel
+          key={conn.id}
+          conn={conn}
+          onOpenQuery={(database, text) => {
+            onOpenQuery(conn, database, text)
+            onClose()
+          }}
+        />
+      )}
+      {view === 'sessions' && <ErrorBox text={error} />}
+      {view === 'sessions' && <Grid
         head={['No', L('Kullanıcı'), L('Veritabanı'), L('Durum'), L('İstemci'), L('Sorgu')]}
         rows={rows}
         action={(r) =>
@@ -209,7 +232,7 @@ function Monitor({ connections, initial }: BodyProps) {
             <button type="button" onClick={() => setAsking(r[0])} style={{ color: 'var(--err)' }}>{L('Sonlandır')}</button>
           )
         }
-      />
+      />}
     </>
   )
 }
