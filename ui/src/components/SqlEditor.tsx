@@ -72,7 +72,7 @@ const lightHighlight = HighlightStyle.define([
 // Subtle active-statement background decoration
 const setActiveStmtRange = StateEffect.define<{ from: number; to: number } | null>()
 const activeStmtLineDeco = Decoration.line({
-  attributes: { style: 'background: rgba(56, 189, 248, 0.032); border-left: 2px solid rgba(56, 189, 248, 0.45);' },
+  attributes: { style: 'background: color-mix(in srgb, var(--accent) 3%, transparent); border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);' },
 })
 const activeStmtField = StateField.define<DecorationSet>({
   create: () => Decoration.none,

@@ -303,7 +303,7 @@ function Row({ name, columns, detail, onDrop }: { name: string; columns: string;
   return (
     <div className="grid grid-cols-[1fr_1.4fr_1fr_28px] items-center gap-2 px-3.5 py-2 border-b last:border-b-0 hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border)' }}>
       <span className="font-mono-sql font-medium truncate" title={name}>{name}</span>
-      <span className="font-mono-sql truncate" style={{ color: '#c4b5fd' }} title={columns}>{columns}</span>
+      <span className="font-mono-sql truncate" style={{ color: 'var(--val-date)' }} title={columns}>{columns}</span>
       <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }} title={detail}>{detail}</span>
       {onDrop ? (
         <button type="button" onClick={onDrop} title={L('Sil: {0}', name)} className="p-1 rounded-lg hover:bg-[var(--err-soft)]" style={{ color: 'var(--err)' }}><Trash2 size={13} /></button>

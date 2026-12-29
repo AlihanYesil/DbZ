@@ -4,7 +4,7 @@ export interface FindOptions {
 }
 
 // i / İ / ı / I aynı sayılır; uzunluk değişmediği için konumlar korunur
-const fold = (s: string) => s.replace(/[İIı]/g, 'i').toLowerCase()
+export const fold = (s: string) => s.replace(/[İIı]/g, 'i').toLowerCase()
 
 export function matches(text: string, find: string, o: FindOptions): boolean {
   if (!find) return false

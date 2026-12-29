@@ -3,25 +3,34 @@ import {
   Bookmark,
   FileCode2,
   History,
-  Moon,
+  Palette,
   Plus,
   Search,
   Server,
-  Sun,
+  Eye,
+  Table2,
 } from 'lucide-react'
-import { ConnectionProfile, SavedQuery } from '../types/db'
+import { ConnectionProfile, DbObjectInfo, SavedQuery } from '../types/db'
 import { EngineBadge } from './EngineBadge'
 import { L } from '../i18n'
+import { ThemeId, THEMES } from '../lib/theme'
+import { cachedTables, databaseKey, loadTables, OpenDatabase, rank } from '../lib/paletteSearch'
+
+// Binlerce tabloda pencere takılmasın; daha fazlası yazdıkça süzülür
+const MAX_SHOWN = 100
 
 interface CommandPaletteProps {
   connections: ConnectionProfile[]
   savedQueries: SavedQuery[]
-  theme: 'dark' | 'light'
+  /** Tabloları aranacak veritabanları */
+  openDatabases: OpenDatabase[]
+  onOpenTable: (conn: ConnectionProfile, db: string, obj: DbObjectInfo) => void
   onClose: () => void
   onNewConnection: () => void
   onOpenQuery: (conn: ConnectionProfile, sql?: string, title?: string) => void
   onSelectConnection: (conn: ConnectionProfile) => void
-  onToggleTheme: () => void
+  onPickTheme: () => void
+  onSetTheme: (id: ThemeId) => void
   onOpenHistory: () => void
 }
 
@@ -38,23 +47,63 @@ interface PaletteAction {
 export function CommandPalette({
   connections,
   savedQueries,
-  theme,
+  openDatabases,
+  onOpenTable,
   onClose,
   onNewConnection,
   onOpenQuery,
   onSelectConnection,
-  onToggleTheme,
+  onPickTheme,
+  onSetTheme,
   onOpenHistory,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  // veritabanı başına: tablolar, okunurken undefined, okunamadıysa hata
+  const [tables, setTables] = useState<Record<string, DbObjectInfo[] | undefined>>(() =>
+    Object.fromEntries(openDatabases.map((d) => [databaseKey(d), cachedTables(d)]))
+  )
+  const [failed, setFailed] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    let alive = true
+    for (const d of openDatabases) {
+      const key = databaseKey(d)
+      loadTables(d).then(
+        (list) => alive && setTables((prev) => ({ ...prev, [key]: list })),
+        (e) => alive && setFailed((prev) => ({ ...prev, [key]: (e as Error).message }))
+      )
+    }
+    return () => {
+      alive = false
+    }
+    // pencere açılırken bir kez okunur
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const tableItems = useMemo(
+    () =>
+      openDatabases.flatMap((d) => {
+        const conn = connections.find((c) => c.id === d.connectionId)
+        if (!conn) return []
+        return (tables[databaseKey(d)] ?? []).map((obj) => ({
+          label: obj.name,
+          detail: `${obj.schema === d.database ? '' : `${obj.schema}.${obj.name}  ·  `}${conn.name} / ${d.database}`,
+          conn,
+          database: d.database,
+          obj,
+        }))
+      }),
+    [openDatabases, connections, tables]
+  )
 
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
 
-  const actions = useMemo<PaletteAction[]>(() => {
+  const { shown: actions, more } = useMemo<{ shown: PaletteAction[]; more: number }>(() => {
     const list: PaletteAction[] = [
       {
         id: 'act-new-conn',
@@ -75,10 +124,10 @@ export function CommandPalette({
       {
         id: 'act-theme',
         group: L('Hızlı İşlemler'),
-        label: theme === 'dark' ? L('Açık Temaya Geç') : L('Koyu Temaya Geç'),
+        label: L('Temayı Değiştir'),
         subtitle: L('Arayüz ve pencere başlık çubuğunu güncelle'),
-        icon: theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />,
-        run: onToggleTheme,
+        icon: <Palette size={15} />,
+        run: onPickTheme,
       },
     ]
 
@@ -116,19 +165,46 @@ export function CommandPalette({
       })
     }
 
-    const q = query.trim().toLowerCase()
-    if (!q) return list
-    return list.filter(
-      (a) =>
-        a.label.toLowerCase().includes(q) ||
-        (a.subtitle ?? '').toLowerCase().includes(q) ||
-        a.group.toLowerCase().includes(q)
+    if (!query.trim()) return { shown: list, more: 0 }
+    for (const t of THEMES) {
+      list.push({ id: `theme-${t.id}`, group: L('Tema'), label: t.name, icon: <Palette size={15} style={{ color: t.colors[2] }} />, run: () => onSetTheme(t.id) })
+    }
+    const hits = rank(
+      [...tableItems, ...list.map((action) => ({ label: action.label, detail: `${action.subtitle ?? ''} ${action.group}`, action }))],
+      query
     )
-  }, [connections, savedQueries, query, theme, onNewConnection, onOpenHistory, onToggleTheme, onSelectConnection, onOpenQuery])
+    const shown = hits.slice(0, MAX_SHOWN).map((hit): PaletteAction => {
+      if ('action' in hit) return hit.action
+      const { conn, database, obj, label, detail } = hit
+      const isTable = obj.kind === 'table'
+      return {
+        id: `tbl-${conn.id}:${database}:${obj.schema}:${obj.name}`,
+        group: isTable ? L('Tablo') : 'View',
+        label,
+        subtitle: detail,
+        icon: isTable ? <Table2 size={15} style={{ color: 'var(--accent)' }} /> : <Eye size={15} style={{ color: 'var(--accent)' }} />,
+        badge: <EngineBadge engine={conn.engine} compact />,
+        run: () => onOpenTable(conn, database, obj),
+      }
+    })
+    return { shown, more: hits.length - shown.length }
+  }, [tableItems, onOpenTable, connections, savedQueries, query, onNewConnection, onOpenHistory, onPickTheme, onSetTheme, onSelectConnection, onOpenQuery])
 
   useEffect(() => {
     setActiveIdx(0)
   }, [query])
+
+  useEffect(() => {
+    listRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
+  }, [activeIdx])
+
+  const reading = openDatabases.some((d) => !tables[databaseKey(d)] && !failed[databaseKey(d)])
+  const status = [
+    reading && L('Tablolar okunuyor…'),
+    ...openDatabases.filter((d) => failed[databaseKey(d)]).map((d) => L('{0} tabloları okunamadı: {1}', d.database, failed[databaseKey(d)])),
+    more > 0 && L('{0} sonuç daha var, aramayı daraltın', more),
+    openDatabases.length === 0 && L('Tablo aramak için soldan bir veritabanı açın'),
+  ].filter(Boolean)
 
   const handleKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') onClose()
@@ -163,7 +239,7 @@ export function CommandPalette({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKey}
-            placeholder={L('Bağlantı, sorgu veya komut ara...')}
+            placeholder={L('Tablo, bağlantı, sorgu veya komut ara...')}
             className="flex-1 bg-transparent outline-none text-[14px]"
             style={{ color: 'var(--text)' }}
           />
@@ -172,17 +248,19 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div className="max-h-[380px] overflow-y-auto p-2 space-y-0.5">
+        <div ref={listRef} className="max-h-[380px] overflow-y-auto p-2 space-y-0.5">
           {actions.length === 0 ? (
             <div className="py-10 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
-              {L('Eşleşen komut bulunamadı.')}
+              {L('Eşleşen sonuç bulunamadı.')}
             </div>
           ) : (
             actions.map((a, idx) => (
               <button
                 key={a.id}
                 type="button"
-                onMouseEnter={() => setActiveIdx(idx)}
+                data-active={idx === activeIdx || undefined}
+                // liste klavyeyle kayarken duran fare seçimi çalmasın
+                onMouseMove={() => idx !== activeIdx && setActiveIdx(idx)}
                 onClick={() => {
                   a.run()
                   onClose()
@@ -211,6 +289,15 @@ export function CommandPalette({
             ))
           )}
         </div>
+        {status.length > 0 && (
+          <div className="px-4 py-2 border-t text-[11px] space-y-0.5" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+            {status.map((line) => (
+              <div key={String(line)} className="truncate" title={String(line)}>
+                {line}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

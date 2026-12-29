@@ -52,7 +52,7 @@ Bu denetim için yalnızca `api.github.com` adresine istek gider; bağlantı bil
 
 | Kısayol | İşlem |
 |---|---|
-| `Ctrl + K` | Komut paleti |
+| `Ctrl + K` | Hızlı arama: açık veritabanlarındaki tablolar, bağlantılar, sorgular ve komutlar |
 | `Ctrl + T` / `Ctrl + F` | Yeni sorgu sekmesi |
 | `Ctrl + Enter` / `F5` / `Ctrl + R` | Seçili metni veya imleçteki sorguyu çalıştır |
 | `Ctrl + Shift + Enter` | Tüm sorguları çalıştır |
@@ -60,6 +60,7 @@ Bu denetim için yalnızca `api.github.com` adresine istek gider; bağlantı bil
 | `Ctrl + /` | Satırı yorum yap |
 | `Ctrl + S` / `Ctrl + O` | Sorguyu dosyaya kaydet / dosyadan aç |
 | `Ctrl + Shift + H` | Sorgu geçmişi |
+| `F2` / `Enter` | Seçili hücreyi düzenle |
 | `Ctrl + W` | Sekmeyi kapat |
 | `Esc` | Hücre düzenlemeyi geri al |
 

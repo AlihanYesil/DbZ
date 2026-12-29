@@ -22,7 +22,7 @@ public sealed class RpcRouter
     private readonly Action<string>? _installUpdate;
     private readonly Func<Task<string?>> _pickFileAsync;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _inflight = new();
-    private readonly Action<bool> _onThemeChanged;
+    private readonly Action<bool, string?> _onThemeChanged;
     private readonly Func<string, string, string, Task<bool>> _saveFileAsync;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -31,7 +31,7 @@ public sealed class RpcRouter
         PropertyNameCaseInsensitive = true,
     };
 
-    public RpcRouter(Action<bool> onThemeChanged, Func<string, string, string, Task<bool>> saveFileAsync, Func<Task<string?>> pickFileAsync, Action<string>? installUpdate = null)
+    public RpcRouter(Action<bool, string?> onThemeChanged, Func<string, string, string, Task<bool>> saveFileAsync, Func<Task<string?>> pickFileAsync, Action<string>? installUpdate = null)
     {
         _installUpdate = installUpdate;
         _pickFileAsync = pickFileAsync;
@@ -89,7 +89,7 @@ public sealed class RpcRouter
             case "app.setTheme":
             {
                 var dark = GetString(p, "theme") != "light";
-                _onThemeChanged(dark);
+                _onThemeChanged(dark, GetString(p, "caption"));
                 return new { ok = true };
             }
 

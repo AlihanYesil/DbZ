@@ -25,7 +25,7 @@ internal static class Program
         {
             try
             {
-                var router = new RpcRouter(_ => { }, (_, _, _) => Task.FromResult(false), () => Task.FromResult<string?>(null));
+                var router = new RpcRouter((_, _) => { }, (_, _, _) => Task.FromResult(false), () => Task.FromResult<string?>(null));
                 router.RunJobAsync(args[at + 1]).GetAwaiter().GetResult();
                 return 0;
             }
@@ -60,7 +60,7 @@ internal static class Program
 
     private static int Run()
     {
-        var router = new RpcRouter(_ => { }, SaveTextAsync, () => OpenAsync(Msg.T("Tüm Dosyalar", "All Files"), ["*"]));
+        var router = new RpcRouter((_, _) => { }, SaveTextAsync, () => OpenAsync(Msg.T("Tüm Dosyalar", "All Files"), ["*"]));
         _server = new LoopbackServer(router, OwnMethod);
 
         _window = new PhotinoWindow()

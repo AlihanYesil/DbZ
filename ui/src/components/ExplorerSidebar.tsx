@@ -93,6 +93,8 @@ interface ExplorerSidebarProps {
   /** Veritabanı silinince ya da adı değişince ona ait sekmeler kapanır */
   onDatabaseRemoved: (conn: ConnectionProfile, db: string) => void
   onDatabaseClosed: (conn: ConnectionProfile, db: string) => void
+  /** Ağaçta açılmış veritabanları ("bağlantı:veritabanı"); Ctrl+K tabloları bunlarda arar */
+  onOpenDatabases: (keys: string[]) => void
   /** Tablo silinince, adı ya da verisi değişince açık sekmesi kapanır */
   onTableChanged: (conn: ConnectionProfile, db: string, schema: string, name: string) => void
   onImport: (preset: ImportPreset) => void
@@ -132,6 +134,7 @@ export function ExplorerSidebar({
   onDisconnect,
   onDatabaseRemoved,
   onDatabaseClosed,
+  onOpenDatabases,
   onTableChanged,
   onImport,
   onOpenTable,
@@ -147,6 +150,10 @@ export function ExplorerSidebar({
   const [loadingKeys, setLoadingKeys] = useState<Set<string>>(new Set())
   const [schemasMap, setSchemasMap] = useState<Record<string, SchemaInfo[]>>({})
   const [objectsMap, setObjectsMap] = useState<Record<string, DbObjectInfo[]>>({})
+  useEffect(() => {
+    onOpenDatabases(Object.keys(schemasMap).map((key) => key.slice('db:'.length)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schemasMap])
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null)
   const [openSub, setOpenSub] = useState<string | null>(null)
   const [dialog, setDialog] = useState<

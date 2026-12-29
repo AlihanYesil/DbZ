@@ -998,7 +998,7 @@ export function TableTabView({
                       <tr key={c.name} className="border-b last:border-b-0 hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border)' }}>
                         <td className="py-2 px-3 tabular-nums" style={{ color: 'var(--text-dim)' }}>{c.ordinal}</td>
                         <td className="py-2 px-3 font-mono-sql font-semibold">{c.name}</td>
-                        <td className="py-2 px-3 font-mono-sql" style={{ color: '#7dd3fc' }}>{c.dataType}</td>
+                        <td className="py-2 px-3 font-mono-sql" style={{ color: 'var(--val-number)' }}>{c.dataType}</td>
                         <td className="py-2 px-3">
                           <span className="px-1.5 py-0.5 rounded text-[10.5px] font-semibold" style={{ background: c.isNullable ? 'var(--bg-hover)' : 'var(--warn-soft)', color: c.isNullable ? 'var(--text-muted)' : 'var(--warn)' }}>
                             {c.isNullable ? 'NULL' : 'NOT NULL'}

@@ -36,7 +36,7 @@ public sealed class MainForm : Form
         BackColor = Color.FromArgb(12, 14, 19);
 
         _router = new RpcRouter(
-            onThemeChanged: dark => BeginInvoke(() => ApplyWindowTheme(dark)),
+            onThemeChanged: (dark, caption) => BeginInvoke(() => ApplyWindowTheme(dark, caption)),
             saveFileAsync: SaveFileDialogAsync,
             pickFileAsync: PickDatabaseFileAsync,
             // pencere kapanınca Program kurulumu başlatır; kaydedilmemiş iş varsa önce sorulur
@@ -87,20 +87,21 @@ public sealed class MainForm : Form
         BeginInvoke(Close);
     }
 
-    private void ApplyWindowTheme(bool dark)
+    private void ApplyWindowTheme(bool dark, string? caption = null)
     {
         try
         {
             int useDark = dark ? 1 : 0;
             DwmSetWindowAttribute(Handle, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int));
 
+            var back = caption is { Length: 7 } ? ColorTranslator.FromHtml(caption) : dark ? Color.FromArgb(12, 14, 19) : Color.FromArgb(248, 250, 252);
             // COLORREF is 0x00BBGGRR
-            int captionColor = dark ? 0x00130E0C : 0x00FCFAF8;
+            int captionColor = ColorTranslator.ToWin32(back);
             int textColor = dark ? 0x00F4F1ED : 0x001F1812;
             DwmSetWindowAttribute(Handle, DwmwaCaptionColor, ref captionColor, sizeof(int));
             DwmSetWindowAttribute(Handle, DwmwaTextColor, ref textColor, sizeof(int));
 
-            BackColor = dark ? Color.FromArgb(12, 14, 19) : Color.FromArgb(248, 250, 252);
+            BackColor = back;
             _webView.DefaultBackgroundColor = BackColor;
         }
         catch { }

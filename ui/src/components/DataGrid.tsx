@@ -186,6 +186,8 @@ function Grid({
   const extentRef = useRef<{ display: number; col: number } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const cancelledRef = useRef(false)
+  // F2 ile açılınca metnin tamamı seçilmez, imleç sona gelir (Excel gibi)
+  const caretAtEndRef = useRef(false)
   const origBeforeEditRef = useRef<{ existed: boolean; value: CellValue } | null>(null)
   const [colWidths, setColWidths] = useState<Record<string, number>>({})
   const [selectedCell, setSelectedCell] = useState<{ row: number; col: number; isInsert?: boolean } | null>(null)
@@ -407,6 +409,15 @@ function Grid({
     else onEditCell?.(rowIdx, col.name, finalVal)
   }
 
+  const editWithF2 = (cell: { row: number; col: number; isInsert?: boolean }) => {
+    if (!editable) return
+    setPicked(null)
+    caretAtEndRef.current = true
+    // başka yere kaydırılmışsa hücre çizilmiyor olabilir; düzenleme kutusu görünür yerde açılsın
+    reveal(displayOf(cell), cell.col)
+    beginEdit(cell.row, cell.col, Boolean(cell.isInsert))
+  }
+
   const handleGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (editing) return
     const mod = e.ctrlKey || e.metaKey
@@ -446,6 +457,12 @@ function Grid({
         copySelection()
         return
       }
+      // tek hücre seçiliyse F2 toplu kutuyu değil hücrenin kendisini açar
+      if (e.key === 'F2' && picked.kind === 'cells' && picked.set.size === 1 && selectedCell) {
+        e.preventDefault()
+        editWithF2(selectedCell)
+        return
+      }
       // Navicat gibi: seçim varken yazmaya başlamak (ya da Enter / F2) toplu güncellemeyi açar
       const typed = e.key.length === 1 && (!mod || e.getModifierState('AltGraph'))
       if (editable && (typed || e.key === 'Enter' || e.key === 'F2')) {
@@ -472,6 +489,12 @@ function Grid({
           onRevertCell?.(selectedCell.row, col.name)
         }
       }
+      return
+    }
+
+    if (e.key === 'F2') {
+      e.preventDefault()
+      editWithF2(selectedCell)
       return
     }
 
@@ -1255,7 +1278,9 @@ function Grid({
                             <input
                               autoFocus
                               onFocus={(e) => {
-                                e.currentTarget.select()
+                                if (caretAtEndRef.current) e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)
+                                else e.currentTarget.select()
+                                caretAtEndRef.current = false
                                 setEditRect(e.currentTarget.getBoundingClientRect())
                               }}
                               className="w-full h-[23px] px-1.5 rounded text-[12px] font-mono-sql outline-none cursor-text"
@@ -1383,11 +1408,11 @@ function Grid({
                             style={{
                               textAlign: col.isNumeric ? 'right' : 'left',
                               color: col.isNumeric
-                                ? '#7dd3fc'
+                                ? 'var(--val-number)'
                                 : col.isDate
-                                ? '#c4b5fd'
+                                ? 'var(--val-date)'
                                 : col.isJson
-                                ? '#6ee7b7'
+                                ? 'var(--val-json)'
                                 : 'var(--text)',
                             }}
                           >

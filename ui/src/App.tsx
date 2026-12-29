@@ -2,7 +2,7 @@ import { fullTools } from './lib/utils'
 import { Activity, Clock, GitCompare, Save, Search as SearchIcon, Bug } from 'lucide-react'
 import { ToolKind, ToolModal } from './components/Tools'
 import { template } from './lib/tools'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeftRight,
   FileSpreadsheet,
@@ -18,12 +18,11 @@ import {
   FileCode2,
   History,
   Home,
-  Moon,
+  Palette,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Sun,
   Table2,
   X,
   AlertCircle,
@@ -63,17 +62,20 @@ import { UsersTabView } from './components/UsersTabView'
 import { OthersTabView } from './components/OthersTabView'
 import { BackupModal } from './components/BackupModal'
 import { TabMenu } from './components/TabMenu'
+import { databaseKey, OpenDatabase } from './lib/paletteSearch'
 import { sqlHandles } from './lib/sqlFile'
 import { hasUnsavedQuery, loadWorkspace, saveWorkspace } from './lib/workspace'
 import { ImportModal, ImportPreset } from './components/ImportModal'
 import type { TableMenuRequest } from './components/ExplorerSidebar'
 import { L, lang, saveLang } from './i18n'
+import { ThemeMenu } from './components/ThemeMenu'
+import { applyTheme, savedTheme, themeMode } from './lib/theme'
 import { UpdateNotice } from './components/UpdateNotice'
 
 export function App() {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    return (localStorage.getItem('dbz_theme') as 'dark' | 'light') || 'dark'
-  })
+  const [themeId, setThemeId] = useState(savedTheme)
+  const theme = themeMode(themeId)
+  const [themeMenu, setThemeMenu] = useState(false)
   const [connections, setConnections] = useState<ConnectionProfile[]>([])
   const [connectedIds, setConnectedIds] = useState<Set<string>>(new Set())
   const [latencyByConn, setLatencyByConn] = useState<Record<string, number>>({})
@@ -102,6 +104,7 @@ export function App() {
     editing: null,
   })
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [treeDatabases, setTreeDatabases] = useState<string[]>([])
   const [historyOpen, setHistoryOpen] = useState<false | 'history' | 'saved'>(false)
   // Araç çubuğunun çalışacağı yer: son tıklanan şema ya da etkin sekme
   const [context, setContext] = useState<{ connectionId: string; database: string; schema?: string } | null>(null)
@@ -125,10 +128,8 @@ export function App() {
 
   // Theme sync with native Windows titlebar
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    localStorage.setItem('dbz_theme', theme)
-    rpc('app.setTheme', { theme }).catch(() => {})
-  }, [theme])
+    applyTheme(themeId)
+  }, [themeId])
 
   const loadInitialData = useCallback(async () => {
     try {
@@ -395,6 +396,20 @@ export function App() {
     if (tabs.some((t) => t.id === activeTabId && gone(t))) setActiveTabId('home')
     setContext(null)
   }
+
+  // Ctrl+K'nin tablo aradığı veritabanları: ağaçta açılanlar ve açık sekmelerin veritabanları
+  const openDatabases = useMemo(() => {
+    if (!paletteOpen) return []
+    const found = new Map<string, OpenDatabase>()
+    const add = (connectionId: string, database: string) => {
+      const conn = connections.find((c) => c.id === connectionId)
+      if (conn && conn.engine !== 'redis' && database) found.set(databaseKey({ connectionId, database }), { connectionId, database })
+    }
+    // bağlantı kimliğinde ':' yoktur, veritabanı adında olabilir
+    for (const key of treeDatabases) add(key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1))
+    for (const t of tabs) if (t.kind !== 'home') add(t.connectionId, t.database)
+    return [...found.values()]
+  }, [paletteOpen, treeDatabases, tabs, connections])
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -680,12 +695,12 @@ export function App() {
 
           <button
             type="button"
-            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            title={theme === 'dark' ? L('Açık Tema') : L('Koyu Tema')}
+            onClick={() => setThemeMenu(true)}
+            title={L('Tema')}
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors"
             style={{ color: 'var(--text-muted)' }}
           >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            <Palette size={16} />
           </button>
 
           <button
@@ -738,6 +753,7 @@ export function App() {
                   if (tabs.some((t) => t.id === activeTabId && gone(t))) setActiveTabId('home')
                   setContext(null)
                 }}
+                onOpenDatabases={setTreeDatabases}
                 onDatabaseClosed={(conn, db) => closeTabsOf(conn.id, db)}
                 onTableChanged={(conn, db, schema, name) => {
                   const id = `tbl_${conn.id}_${db}_${schema}_${name}`
@@ -1130,11 +1146,14 @@ export function App() {
         />
       )}
 
+      {themeMenu && <ThemeMenu value={themeId} onChange={setThemeId} onClose={() => setThemeMenu(false)} />}
+
       {paletteOpen && (
         <CommandPalette
           connections={connections}
           savedQueries={savedQueries}
-          theme={theme}
+          openDatabases={openDatabases}
+          onOpenTable={openTableTab}
           onClose={() => setPaletteOpen(false)}
           onNewConnection={() => setConnModal({ open: true, editing: null })}
           onOpenQuery={(c, sql, title) => openQueryTab(c, c.database, sql, title)}
@@ -1149,7 +1168,8 @@ export function App() {
               toast('error', L('{0} bağlanamadı', c.name), (e as Error).message)
             }
           }}
-          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onPickTheme={() => setThemeMenu(true)}
+          onSetTheme={setThemeId}
           onOpenHistory={() => setHistoryOpen('history')}
         />
       )}

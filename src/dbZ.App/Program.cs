@@ -11,7 +11,7 @@ static class Program
         {
             try
             {
-                var router = new Services.RpcRouter(_ => { }, (_, _, _) => Task.FromResult(false), () => Task.FromResult<string?>(null));
+                var router = new Services.RpcRouter((_, _) => { }, (_, _, _) => Task.FromResult(false), () => Task.FromResult<string?>(null));
                 Task.Run(() => router.RunJobAsync(args[at + 1])).GetAwaiter().GetResult();
             }
             catch
