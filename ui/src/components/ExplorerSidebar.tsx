@@ -935,7 +935,7 @@ export function ExplorerSidebar({
                                           </CategoryFolder>
                                         )}
 
-                                        {([['package', 'Package\'lar', Package], ['trigger', 'Trigger\'lar', Zap], ['sequence', 'Sequence\'lar', ListOrdered]] as const).map(([kind, label, Icon]) => {
+                                        {([['package', L('Package\'lar'), Package], ['trigger', L('Trigger\'lar'), Zap], ['sequence', L('Sequence\'lar'), ListOrdered]] as const).map(([kind, label, Icon]) => {
                                           const list = objs.filter((o) => o.kind === kind)
                                           const key = `${sKey}:cat:${kind}`
                                           return list.length === 0 ? null : (
@@ -1093,7 +1093,7 @@ export function ExplorerSidebar({
                     : undefined
             }
             inputLabel={kind === 'dropObject' ? undefined : L('Yeni ad')}
-            initialValue={kind === 'dropObject' ? '' : kind === 'copyObject' ? `${bare}_kopya` : bare}
+            initialValue={kind === 'dropObject' ? '' : kind === 'copyObject' ? `${bare}_${L('kopya')}` : bare}
             confirmLabel={kind === 'dropObject' ? L('Sil') : kind === 'renameObject' ? L('Adlandır') : L('Çoğalt')}
             danger={kind === 'dropObject'}
             onConfirm={(value) => changeObject(conn, database, obj, kind, value)}
@@ -1224,7 +1224,7 @@ export function ExplorerSidebar({
           title={L('Çoğalt: {0}.{1}', dialog.table.schema, dialog.table.name)}
           message={L('{0} kopyalanır. Foreign key ve trigger\'lar kopyalanmaz{1}.', dialog.withData ? L('Yapı ve veri') : L('Yalnızca yapı'), dialog.table.conn.engine === 'sqlite' ? L(', index\'ler de kopyalanmaz') : '')}
           inputLabel={L('Yeni tablo adı')}
-          initialValue={`${dialog.table.name}_kopya`}
+          initialValue={`${dialog.table.name}_${L('kopya')}`}
           confirmLabel={L('Çoğalt')}
           onConfirm={async (name) => {
             await duplicateTable(dialog.table, name, dialog.withData)

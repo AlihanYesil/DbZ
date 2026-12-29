@@ -140,7 +140,7 @@ export function BackupModal({
               value={path}
               disabled={busy}
               onChange={(e) => setPath(e.target.value)}
-              placeholder={joinServerPath(folder || 'C:\\Yedek', 'veritabani.bak')}
+              placeholder={joinServerPath(folder || L('C:\\Yedek'), L('veritabani.bak'))}
               className={`${INPUT} font-mono-sql`}
               style={INPUT_STYLE}
             />

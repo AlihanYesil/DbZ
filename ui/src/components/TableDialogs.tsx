@@ -126,7 +126,7 @@ export function TableDesigner({ table, isNew, onClose, onDone }: Common & { isNe
 
   return (
     <Shell
-      title={isNew ? L('Yeni tablo: {0}', table.schema) : `Tasarla: ${table.schema}.${table.name}`}
+      title={isNew ? L('Yeni tablo: {0}', table.schema) : L('Tasarla: {0}.{1}', table.schema, table.name)}
       width={860}
       busy={busy}
       error={error}
@@ -242,7 +242,7 @@ export function PrivilegesModal({ table, onClose, onDone }: Common) {
 
   return (
     <Shell
-      title={`Yetkiler: ${table.schema}.${table.name}`}
+      title={L('Yetkiler: {0}.{1}', table.schema, table.name)}
       width={620}
       busy={busy}
       error={error}

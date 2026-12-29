@@ -569,7 +569,7 @@ export function TableTabView({
       content,
       filter,
     })
-    if (res.ok) onToast('success', `${table}.${kind} kaydedildi`)
+    if (res.ok) onToast('success', L('{0}.{1} kaydedildi', table, kind))
   }
 
   const totalPages = data?.totalCount ? Math.max(1, Math.ceil(data.totalCount / pageSize)) : null

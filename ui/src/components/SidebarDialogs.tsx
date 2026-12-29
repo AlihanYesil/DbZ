@@ -3,6 +3,7 @@ import { FileCode2, Loader2, X } from 'lucide-react'
 import { ConnectionProfile, DatabaseInfo, QueryResult } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { decodeSqlFile, splitBatches } from '../lib/sqlScript'
+import { FileInput } from './FileInput'
 import { L } from '../i18n'
 
 /** Tek satırlık soru (ad girişi) ya da onay penceresi. */
@@ -147,7 +148,7 @@ export function SqlFileDialog({
             ))}
           </select>
         )}
-        <input type="file" accept=".sql,.txt" disabled={busy} onChange={pick} className="block w-full text-[12px]" />
+        <FileInput accept=".sql,.txt" disabled={busy} onChange={pick} />
         {file && (
           <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
             {busy ? L('{0} / {1} parça çalıştı…', done, file.batches.length) : L('Dosya "{0}" veritabanında çalıştırılacak. Yapılan değişiklikler geri alınmaz.', database)}

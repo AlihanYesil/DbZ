@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ListTree, Loader2, RefreshCw, Zap } from 'lucide-react'
 import { CellValue, ConnectionProfile, DbEngine, DbObjectInfo } from '../types/db'
 import { dbQuery } from '../lib/dbQuery'
-import { L } from '../i18n'
+import { L, sample } from '../i18n'
 
 // "Diğer": seçili şemanın trigger ve index'leri
 
@@ -58,13 +58,13 @@ export function OthersTabView({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium ${kind === k ? '' : 'hover:bg-[var(--bg-hover)]'}`}
             style={{ background: kind === k ? 'var(--accent-soft)' : undefined }}
           >
-            {k === 'trigger' ? <Zap size={13} /> : <ListTree size={13} />} {k === 'trigger' ? "Trigger'lar" : "Index'ler"}
+            {k === 'trigger' ? <Zap size={13} /> : <ListTree size={13} />} {k === 'trigger' ? L("Trigger'lar") : L("Index'ler")}
           </button>
         ))}
         {kind === 'trigger' && (
           <button
             type="button"
-            onClick={() => onOpenCode('yeni_trigger', template(connection.engine, 'trigger', schema))}
+            onClick={() => onOpenCode(sample('yeni_trigger'), template(connection.engine, 'trigger', schema))}
             className="px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
             style={{ color: 'var(--accent)' }}
           >

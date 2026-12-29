@@ -249,7 +249,7 @@ function Search({ connections, initial, onOpenQuery, onClose, busy, setBusy }: B
           setErrors((list) => [...list, `${t.name}: ${(e as Error).message}`])
         }
       }
-      setStatus(stop.current ? 'Durduruldu.' : L('{0} tablo tarandı.', tables.length))
+      setStatus(stop.current ? L('Durduruldu.') : L('{0} tablo tarandı.', tables.length))
     } catch (e) {
       setErrors([(e as Error).message])
     } finally {
@@ -302,7 +302,7 @@ function Dump({ connections, initial, busy, setBusy }: BodyProps) {
         setWarnings(result.warnings)
         return new TextEncoder().encode(result.sql)
       })
-      setStatus(saved ? `Kaydedildi: ${saved}` : '')
+      setStatus(saved ? L('Kaydedildi: {0}', saved) : '')
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -544,7 +544,7 @@ function Jobs({ connections, initial, busy, setBusy }: BodyProps) {
         <div className="flex gap-2">
           <button type="button" disabled={busy || !job.name || !conn} onClick={() => void save()} className={BUTTON} style={primary}>{L('Kaydet')}</button>
           <button type="button" disabled={busy || !job.name || !conn} onClick={() => void run()} className={BUTTON} style={{ background: 'var(--ok)' }}>{busy && <Loader2 size={13} className="animate-spin" />} {L('Kaydet ve şimdi çalıştır')}</button>
-          {job.id && <button type="button" disabled={busy} onClick={() => void act(async () => { await rpc('jobs.delete', { id: job.id }); setJob({ ...EMPTY, connectionId: usable[0]?.id ?? '' }); return 'Silindi.' })} className={BUTTON} style={{ background: 'var(--err)' }}>{L('Sil')}</button>}
+          {job.id && <button type="button" disabled={busy} onClick={() => void act(async () => { await rpc('jobs.delete', { id: job.id }); setJob({ ...EMPTY, connectionId: usable[0]?.id ?? '' }); return L('Silindi.') })} className={BUTTON} style={{ background: 'var(--err)' }}>{L('Sil')}</button>}
         </div>
         <div>{message}</div>
         <ErrorBox text={error} />

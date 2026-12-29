@@ -51,7 +51,7 @@ import { DataGrid } from './DataGrid'
 import { ResultEditor, findEditTarget, emptyPending, pendingCount, Pending, TargetState } from './ResultEditor'
 import { ExcelExportModal } from './ExcelExportModal'
 import { EngineBadge } from './EngineBadge'
-import { L, lang, locale } from '../i18n'
+import { L, lang, locale, sample } from '../i18n'
 
 interface QueryTabViewProps {
   tabId: string
@@ -88,7 +88,9 @@ interface NamedResult {
   moved?: boolean
 }
 
-function getTemplates(engine: DbEngine) {
+const getTemplates = (engine: DbEngine) => templateList(engine).map((t) => ({ ...t, sql: sample(t.sql) }))
+
+function templateList(engine: DbEngine) {
   const isMs = engine === 'mssql'
   const list = [
     {
@@ -575,11 +577,15 @@ export function QueryTabView({
   const hasSelection = selMeta.selectionLength > 0
   const templates = getTemplates(connection.engine)
 
+  // Çoklu sorguda "Tümünü Çalıştır" yer kapladığı için yazılar daha erken gizlenir
+  const roomy = selMeta.totalStatements > 1 || hasSelection ? '@max-[1300px]:hidden' : '@max-[1140px]:hidden'
+  const tight = '@max-[1000px]:hidden'
+
   return (
     <div ref={containerRef} className="flex flex-col w-full h-full overflow-hidden">
       {/* Query Toolbar */}
       <div
-        className="flex items-center justify-between gap-2 px-3 py-1.5 border-b shrink-0 flex-wrap"
+        className="@container flex items-center justify-between gap-2 px-3 py-1.5 border-b shrink-0 flex-wrap"
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border)' }}
       >
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -587,6 +593,7 @@ export function QueryTabView({
           <div className="flex items-center p-0.5 rounded-lg border mr-1" style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)' }}>
             <button
               type="button"
+              title={L('SQL Editörü')}
               onClick={() => setMode('editor')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-colors"
               style={{
@@ -594,10 +601,11 @@ export function QueryTabView({
                 color: mode === 'editor' ? 'var(--accent)' : 'var(--text-muted)',
               }}
             >
-              <Code2 size={12.5} /> {L('SQL Editörü')}
+              <Code2 size={12.5} /> <span className={roomy}>{L('SQL Editörü')}</span>
             </button>
             {fullTools(connection.engine) && <button
               type="button"
+              title={L('Sorgu Oluşturucu')}
               onClick={() => setMode('builder')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-colors"
               style={{
@@ -605,7 +613,7 @@ export function QueryTabView({
                 color: mode === 'builder' ? 'var(--accent)' : 'var(--text-muted)',
               }}
             >
-              <LayoutGrid size={12.5} /> {L('Sorgu Oluşturucu')}
+              <LayoutGrid size={12.5} /> <span className={roomy}>{L('Sorgu Oluşturucu')}</span>
             </button>}
           </div>
 
@@ -674,10 +682,11 @@ export function QueryTabView({
                     e.stopPropagation()
                     setShowTemplates(!showTemplates)
                   }}
+                  title={L('Şablonlar')}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
                   style={{ color: 'var(--text-secondary)' }}
                 >
-                  <FileText size={13} /> {L('Şablonlar')} <ChevronDown size={11} />
+                  <FileText size={13} /> <span className={tight}>{L('Şablonlar')}</span> <ChevronDown size={11} />
                 </button>
                 {showTemplates && (
                   <div
@@ -739,7 +748,7 @@ export function QueryTabView({
                 style={{ color: 'var(--text-secondary)' }}
                 title={L('Yürütme planını göster (sorgu çalıştırılmaz)')}
               >
-                <Zap size={13} /> Plan
+                <Zap size={13} /> <span className={roomy}>Plan</span>
               </button>)}
 
               {connection.engine !== 'mongodb' && (
@@ -750,7 +759,7 @@ export function QueryTabView({
                 style={{ color: 'var(--text-secondary)' }}
                 title={L('SQL Formatla (Ctrl+Shift+F)')}
               >
-                <Sparkles size={13} /> {L('Formatla')}
+                <Sparkles size={13} /> <span className={roomy}>{L('Formatla')}</span>
               </button>)}
 
               <button
@@ -771,7 +780,7 @@ export function QueryTabView({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium whitespace-nowrap hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                <FileDown size={13} /> {L('Dosyaya Kaydet')}
+                <FileDown size={13} /> <span className={tight}>{L('Dosyaya Kaydet')}</span>
               </button>
 
               <button
@@ -781,7 +790,7 @@ export function QueryTabView({
                 style={{ color: 'var(--text-secondary)' }}
                 title={L('Sorguyu Kaydet (Ctrl+S)')}
               >
-                <Bookmark size={13} /> {L('Kaydet')}
+                <Bookmark size={13} /> <span className={tight}>{L('Kaydet')}</span>
               </button>
             </>
           )}
@@ -892,7 +901,7 @@ export function QueryTabView({
               {selMeta.totalStatements > 0 && (
                 <span>
                   {selMeta.totalStatements} {L('sorgu')}
-                  {selMeta.activeStatement && selMeta.totalStatements > 1 && ` • Aktif: #${selMeta.activeStatement.index}`}
+                  {selMeta.activeStatement && selMeta.totalStatements > 1 && L(' • Aktif: #{0}', selMeta.activeStatement.index)}
                 </span>
               )}
               {hasSelection && (
@@ -1221,7 +1230,7 @@ export function QueryTabView({
         />
       )}
       {showExcel && result && (
-        <ExcelExportModal name="sorgu_sonucu" page={result} onClose={() => setShowExcel(false)} onToast={onToast} />
+        <ExcelExportModal name={L('sorgu_sonucu')} page={result} onClose={() => setShowExcel(false)} onToast={onToast} />
       )}
     </div>
   )

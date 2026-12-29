@@ -1,7 +1,7 @@
 // Sunucu izleme, veritabanında arama ve yeni kod şablonları.
 import { CellValue, DbEngine } from '../types/db'
 import { quoteIdent, sqlString } from './utils'
-import { L } from '../i18n'
+import { L, sample } from '../i18n'
 
 /** Sütunlar: oturum no, kullanıcı, veritabanı, durum, istemci, sorgu */
 export function sessionsSql(engine: DbEngine): string {
@@ -49,7 +49,9 @@ export function searchWhere(engine: DbEngine, columns: SearchColumn[], term: str
 
 export type RoutineKind = 'function' | 'procedure' | 'trigger' | 'view'
 
-export function template(engine: DbEngine, kind: RoutineKind, schema: string): string {
+export const template = (engine: DbEngine, kind: RoutineKind, schema: string): string => sample(templateText(engine, kind, schema))
+
+function templateText(engine: DbEngine, kind: RoutineKind, schema: string): string {
   const s = quoteIdent(schema, engine)
   if (engine === 'oracle') {
     if (kind === 'view') return `CREATE OR REPLACE VIEW ${s}."YENI_VIEW" AS\nSELECT 1 AS deger FROM dual;`

@@ -20,6 +20,7 @@ import {
   inferType,
   runImport,
 } from '../lib/importData'
+import { FileInput } from './FileInput'
 import { L, locale } from '../i18n'
 
 export interface ImportPreset {
@@ -323,7 +324,7 @@ export function ImportModal({
         if (j.isNew) patch(j.sheet, { isNew: false })
         window.dispatchEvent(new CustomEvent('dbz:imported', { detail: { connectionId, database, schema: target.schema, table: target.table } }))
       }
-      addLog('info', 'Bitti.')
+      addLog('info', L('Bitti.'))
     } catch (e) {
       addLog('error', (e as Error).message)
       addLog('warn', continueOnError ? L('Aktarım durdu.') : L('Hiçbir değişiklik yazılmadı.'))
@@ -435,7 +436,7 @@ export function ImportModal({
                   <Loader2 size={13} className="animate-spin" /> {L('Dosya okunuyor…')}
                 </div>
               )}
-              <input type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt,.json,.xml" onChange={(e) => pickFile(e.target.files?.[0])} className={fieldClass} style={fieldStyle} />
+              <FileInput accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt,.json,.xml" onChange={(e) => pickFile(e.target.files?.[0])} className={fieldClass} style={fieldStyle} />
               {textFile && (
                 <label className="block">
                   <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>{L('Alan ayracı')}</span>
@@ -546,7 +547,7 @@ export function ImportModal({
                     {job.isNew ? (
                       <input value={m.target} onChange={(e) => patch(job.sheet, { mapping: job.mapping.map((x, k) => (k === i ? { ...x, target: e.target.value } : x)) })} className={fieldClass} style={fieldStyle} />
                     ) : (
-                      <span className="truncate font-mono-sql">{m.target}{m.identity ? ' (otomatik)' : ''}</span>
+                      <span className="truncate font-mono-sql">{m.target}{m.identity ? L(' (otomatik)') : ''}</span>
                     )}
                     <select
                       value={m.source}
