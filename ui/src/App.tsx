@@ -62,6 +62,8 @@ import { routineDefinition } from './lib/dbQuery'
 import { UsersTabView } from './components/UsersTabView'
 import { OthersTabView } from './components/OthersTabView'
 import { BackupModal } from './components/BackupModal'
+import { TabMenu } from './components/TabMenu'
+import { sqlHandles } from './lib/sqlFile'
 import { hasUnsavedQuery, loadWorkspace, saveWorkspace } from './lib/workspace'
 import { ImportModal, ImportPreset } from './components/ImportModal'
 import type { TableMenuRequest } from './components/ExplorerSidebar'
@@ -82,7 +84,9 @@ export function App() {
   const [activeTabId, setActiveTabId] = useState(restored.activeTabId)
   // geri getirilen sekmeler ancak seçilince yüklenir: açılışta her sunucuya bağlanılmaz
   const sleeping = useRef(new Set(restored.tabs.filter((t) => t.kind !== 'home').map((t) => t.id)))
-  const [closing, setClosing] = useState<{ id: string; reasons: string[] } | null>(null)
+  const [closing, setClosing] = useState<{ ids: string[]; reasons: string[] } | null>(null)
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; id: string } | null>(null)
+  const draggedTab = useRef<string | null>(null)
   useEffect(() => saveWorkspace(tabs, activeTabId), [tabs, activeTabId])
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -200,6 +204,7 @@ export function App() {
       setActiveTabId(id)
       setActiveConnectionId(conn.id)
       void ensureCompletions(conn.id, targetDb)
+      return id
     },
     [tabs, ensureCompletions]
   )
@@ -300,6 +305,7 @@ export function App() {
   const removeTab = useCallback(
     (id: string) => {
       void rpc('session.close', { sessionId: id }).catch(() => {})
+      sqlHandles.delete(id)
       setTabs((prev) => {
         const idx = prev.findIndex((t) => t.id === id)
         const next = prev.filter((t) => t.id !== id)
@@ -317,8 +323,43 @@ export function App() {
     const tab = tabs.find((t) => t.id === id)
     if (!tab || tab.kind === 'home') return
     const reasons = lossesOf(tab)
-    if (reasons.length) setClosing({ id, reasons })
+    if (reasons.length) setClosing({ ids: [id], reasons })
     else removeTab(id)
+  }
+
+  // Toplu kapatma: kayıpsız sekmeler hemen kapanır, diğerleri için bir kez sorulur
+  const closeMany = (ids: string[]) => {
+    const list = tabs.filter((t) => ids.includes(t.id) && t.kind !== 'home')
+    const risky = list.filter((t) => lossesOf(t).length > 0)
+    removeTabs(list.filter((t) => !risky.includes(t)).map((t) => t.id))
+    if (risky.length) setClosing({ ids: risky.map((t) => t.id), reasons: risky.flatMap((t) => lossesOf(t).map((r) => `${t.title}: ${r}`)) })
+  }
+
+  const removeTabs = (ids: string[]) => {
+    if (!ids.length) return
+    for (const id of ids) {
+      void rpc('session.close', { sessionId: id }).catch(() => {})
+      sqlHandles.delete(id)
+    }
+    const at = tabs.findIndex((t) => t.id === activeTabId)
+    if (ids.includes(activeTabId)) {
+      const fallback = tabs.slice(0, at).reverse().find((t) => !ids.includes(t.id))
+      setActiveTabId(fallback?.id ?? 'home')
+    }
+    setTabs((prev) => prev.filter((t) => !ids.includes(t.id)))
+  }
+
+  // Başlangıç sekmesi hep başta kalır
+  const moveTab = (from: string, to: string) => {
+    if (from === to || to === 'home' || from === 'home') return
+    setTabs((prev) => {
+      const target = prev.findIndex((t) => t.id === to)
+      const moved = prev.find((t) => t.id === from)
+      if (!moved || target < 0) return prev
+      const next = prev.filter((t) => t.id !== from)
+      next.splice(target, 0, moved)
+      return next
+    })
   }
   // klavye kısayolu her zaman güncel sekme listesini görsün
   const closeTabRef = useRef(closeTab)
@@ -717,6 +758,24 @@ export function App() {
                 <div
                   key={tab.id}
                   onClick={() => setActiveTabId(tab.id)}
+                  data-tab-handle={tab.id}
+                  draggable={tab.id !== 'home'}
+                  onDragStart={(e) => {
+                    draggedTab.current = tab.id
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', tab.title)
+                  }}
+                  onDragOver={(e) => draggedTab.current && e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    if (draggedTab.current) moveTab(draggedTab.current, tab.id)
+                    draggedTab.current = null
+                  }}
+                  onDragEnd={() => (draggedTab.current = null)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    if (tab.id !== 'home') setTabMenu({ x: e.clientX, y: e.clientY, id: tab.id })
+                  }}
                   onMouseDown={(e) => {
                     if (e.button === 1 && tab.id !== 'home') {
                       e.preventDefault()
@@ -789,7 +848,7 @@ export function App() {
 
           {/* Active Tab Content */}
           <div className="flex-1 overflow-hidden relative">
-            {tabs.map((tab) => {
+            {[...tabs].sort((a, b) => a.id.localeCompare(b.id)).map((tab) => {
               const hidden = tab.id !== activeTabId
               if (tab.kind === 'home') {
                 return (
@@ -925,6 +984,20 @@ export function App() {
                       }
                       onToast={toast}
                       onHistoryUpdated={refreshHistory}
+                      title={tab.title}
+                      onFileOpened={(handle, text) => {
+                        // boş sekme dosyayı kendisi alır, doluysa yeni sekme açılır
+                        if (tab.sql.trim()) {
+                          const id = openQueryTab(conn, tab.database, text, handle.name)
+                          if (id) sqlHandles.set(id, handle)
+                          return
+                        }
+                        sqlHandles.set(tab.id, handle)
+                        setTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'query' ? { ...t, sql: text, openedSql: text, title: handle.name } : t)))
+                      }}
+                      onFileSaved={(name, text) =>
+                        setTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'query' ? { ...t, openedSql: text, title: name } : t)))
+                      }
                     />
                   </div>
                 )
@@ -1086,7 +1159,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => {
-                  removeTab(closing.id)
+                  removeTabs(closing.ids)
                   setClosing(null)
                 }}
                 className="px-4 py-1.5 rounded-xl text-[12px] font-semibold text-white"
@@ -1097,6 +1170,27 @@ export function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {tabMenu && (
+        <TabMenu
+          x={tabMenu.x}
+          y={tabMenu.y}
+          onClose={() => setTabMenu(null)}
+          items={(() => {
+            const all = tabs.filter((t) => t.kind !== 'home').map((t) => t.id)
+            const at = all.indexOf(tabMenu.id)
+            const tab = tabs.find((t) => t.id === tabMenu.id)
+            const conn = tab && tab.kind !== 'home' ? connections.find((c) => c.id === tab.connectionId) : undefined
+            return [
+              { label: 'Kapat', run: () => closeTab(tabMenu.id) },
+              { label: 'Diğerlerini Kapat', disabled: all.length < 2, run: () => closeMany(all.filter((id) => id !== tabMenu.id)) },
+              { label: 'Sağdakileri Kapat', disabled: at >= all.length - 1, run: () => closeMany(all.slice(at + 1)) },
+              { label: 'Tümünü Kapat', run: () => closeMany(all) },
+              ...(tab?.kind === 'query' && conn ? [{ label: 'Sekmeyi Çoğalt', run: () => void openQueryTab(conn, tab.database, tab.sql, `${tab.title} (kopya)`) }] : []),
+            ]
+          })()}
+        />
       )}
 
       {saveDialog && (

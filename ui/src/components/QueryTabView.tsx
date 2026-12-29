@@ -5,6 +5,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { format as formatSql } from 'sql-formatter'
 import {
   Bookmark,
+  FileDown,
+  FolderOpen,
   CheckCircle2,
   CheckSquare,
   Download,
@@ -39,6 +41,7 @@ import { parsePlan } from '../lib/planTree'
 import { applyParams, findParams, QueryParam } from '../lib/params'
 import { deleteSnippet, loadSnippets, saveSnippet } from '../lib/snippets'
 import { PlanView } from './PlanView'
+import { openSqlFile, saveSqlFile, SqlHandle, sqlHandles } from '../lib/sqlFile'
 import { transactionAfter, unguardedStatements } from '../lib/safety'
 import { ParamsDialog } from './ParamsDialog'
 import { fullTools, toCsv, toInsertSql, toJson } from '../lib/utils'
@@ -62,6 +65,9 @@ interface QueryTabViewProps {
   onSaveQuery: (sql: string) => void
   onToast: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void
   onHistoryUpdated: () => void
+  title: string
+  onFileOpened: (handle: SqlHandle, text: string) => void
+  onFileSaved: (name: string, text: string) => void
 }
 
 interface NamedResult {
@@ -154,6 +160,9 @@ export function QueryTabView({
   onSaveQuery,
   onToast,
   onHistoryUpdated,
+  title,
+  onFileOpened,
+  onFileSaved,
 }: QueryTabViewProps) {
   const [mode, setMode] = useState<'editor' | 'builder'>('editor')
   const [running, setRunning] = useState(false)
@@ -399,8 +408,33 @@ export function QueryTabView({
   const primaryRunRef = useRef(handlePrimaryRun)
   primaryRunRef.current = handlePrimaryRun
 
-  const saveRef = useRef(() => onSaveQuery(sql))
-  saveRef.current = () => onSaveQuery(sql)
+  const openFile = async () => {
+    try {
+      const file = await openSqlFile()
+      if (file) onFileOpened(file.handle, file.text)
+    } catch (e) {
+      onToast('error', 'Dosya açılamadı', (e as Error).message)
+    }
+  }
+
+  const saveFile = async (asNew: boolean) => {
+    try {
+      const handle = await saveSqlFile(sql, asNew ? undefined : sqlHandles.get(tabId), title)
+      if (!handle) return
+      sqlHandles.set(tabId, handle)
+      onFileSaved(handle.name, sql)
+      onToast('success', 'Dosya kaydedildi', handle.name)
+    } catch (e) {
+      onToast('error', 'Dosya kaydedilemedi', (e as Error).message)
+    }
+  }
+
+  // dosyadan açılan sekmede Ctrl+S dosyaya, diğerlerinde kayıtlı sorgulara kaydeder
+  const save = () => (sqlHandles.has(tabId) ? void saveFile(false) : onSaveQuery(sql))
+  const saveRef = useRef(save)
+  saveRef.current = save
+  const fileRef = useRef({ openFile, saveFile })
+  fileRef.current = { openFile, saveFile }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -409,6 +443,15 @@ export function QueryTabView({
       const editing = containerRef.current?.querySelector('[data-pending-changes]')
       if (save && !editing && !e.repeat && containerRef.current?.offsetParent && !(e.target as HTMLElement).closest?.('.cm-content')) {
         saveRef.current()
+        return
+      }
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey
+      const open = mod && !e.shiftKey && e.key.toLowerCase() === 'o'
+      const saveAs = mod && e.shiftKey && e.key.toLowerCase() === 's'
+      if ((open || saveAs) && containerRef.current?.offsetParent) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) void (open ? fileRef.current.openFile() : fileRef.current.saveFile(true))
         return
       }
       const run = e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')
@@ -711,6 +754,27 @@ export function QueryTabView({
 
               <button
                 type="button"
+                onClick={() => void openFile()}
+                aria-label="SQL dosyası aç"
+                title="SQL dosyası aç (Ctrl+O)"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <FolderOpen size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveFile(!sqlHandles.has(tabId))}
+                aria-label="SQL dosyasına kaydet"
+                title="SQL dosyasına kaydet (Ctrl+Shift+S: farklı kaydet)"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <FileDown size={14} />
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onSaveQuery(sql)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-secondary)' }}
@@ -791,7 +855,7 @@ export function QueryTabView({
               value={sql}
               onChange={onSqlChange}
               onExecute={handleEditorExecute}
-              onSave={() => onSaveQuery(sql)}
+              onSave={save}
               onFormat={handleFormat}
               onSelectionMeta={setSelMeta}
               engine={connection.engine}
@@ -1060,6 +1124,7 @@ export function QueryTabView({
                   )}
                   <div className="flex-1 min-h-0">
                     <DataGrid
+                      key={activeNamed?.id}
                       columns={result.columns}
                       rows={result.rows}
                       engine={connection.engine}

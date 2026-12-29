@@ -168,6 +168,12 @@ public sealed class MainForm : Form
 
             _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
             _webView.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
+            // .sql dosyasını kullanıcı pencereden seçip "Kaydet" der; ayrıca yazma izni sorulmaz
+            _webView.CoreWebView2.PermissionRequested += (_, e) =>
+            {
+                var own = e.Uri.StartsWith("https://dbz.local/", StringComparison.Ordinal) || (_devMode && e.Uri.StartsWith("http://localhost:5173/", StringComparison.Ordinal));
+                if (own && e.PermissionKind == CoreWebView2PermissionKind.FileReadWrite) e.State = CoreWebView2PermissionState.Allow;
+            };
 
             if (_devMode)
             {

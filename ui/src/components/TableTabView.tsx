@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createLookup } from '../lib/lookup'
 import {
   Code2,
   Copy,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import {
   CellValue,
+  ResultColumn,
   ConnectionProfile,
   DataChangesResult,
   QueryResult,
@@ -109,6 +111,9 @@ export function TableTabView({
   const requestRef = useRef<string | null>(null)
   // Kaydedilmemiş değişiklikleri silecek işlem, onay bekliyor
   const [confirmAction, setConfirmAction] = useState<{ run: () => void } | null>(null)
+
+  const lookup = useMemo(() => createLookup(connection, database), [connection, database])
+  const [findTrigger, setFindTrigger] = useState(0)
 
   const addNewRow = () => {
     setPendingInserts((prev) => [...prev, {}])
@@ -438,6 +443,35 @@ export function TableTabView({
     setPage(1)
   }
 
+  // Hücre menüsündeki filtre mevcut koşulların üstüne eklenir ve hemen uygulanır
+  const filterByValue = (column: ResultColumn, value: CellValue, exclude: boolean) => {
+    const rule: FilterRule = {
+      id: `cell_${Date.now()}`,
+      enabled: true,
+      logic: 'AND',
+      column: column.name,
+      op: value === null ? (exclude ? 'is_not_null' : 'is_null') : exclude ? '!=' : '=',
+      value: value === null ? '' : String(value),
+      value2: '',
+    }
+    // VEYA'lı kurallara eklemek anlamı değiştirirdi: o durumda koşul metin olarak parantezlenir
+    const simple = !rawFilterMode && !filterRules.some((r) => r.enabled && r.logic === 'OR')
+    if (simple) {
+      const next = [...filterRules, rule]
+      setFilterRules(next)
+      setAppliedFilter(buildWhereFromRules(next, filterColumns, connection.engine))
+    } else {
+      const condition = buildWhereFromRules([rule], filterColumns, connection.engine)
+      const current = (rawFilterMode ? filterDraft : buildWhereFromRules(filterRules, filterColumns, connection.engine)).trim()
+      const combined = !current ? condition : connection.engine === 'mongodb' ? `{"$and":[${current},${condition}]}` : `(${current}) AND ${condition}`
+      setRawFilterMode(true)
+      setFilterDraft(combined)
+      setAppliedFilter(combined)
+    }
+    setFilterPanelOpen(true)
+    setPage(1)
+  }
+
   const handleRevertCell = (rowIdx: number, colName: string) => {
     setPendingUpdates((prev) => {
       const rowObj = prev[rowIdx]
@@ -713,8 +747,8 @@ export function TableTabView({
             onSortsChange={setSortRules}
             rawFilter={filterDraft}
             onRawFilterChange={setFilterDraft}
-            onApply={applyFilterAndSort}
-            onClearAll={clearFilterAndSort}
+            onApply={() => guard(applyFilterAndSort)}
+            onClearAll={() => guard(clearFilterAndSort)}
           />
 
           {/* Quick Search Bar */}
@@ -722,6 +756,15 @@ export function TableTabView({
             className="flex items-center justify-end gap-2 px-3 py-1 border-b shrink-0"
             style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border)' }}
           >
+            <button
+              type="button"
+              onClick={() => setFindTrigger((n) => n + 1)}
+              className="px-2.5 py-1 rounded-lg text-[11.5px] font-medium hover:bg-[var(--bg-hover)]"
+              style={{ color: 'var(--text-secondary)' }}
+              title="Ctrl+H"
+            >
+              Bul / Değiştir
+            </button>
             <div className="relative">
               <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-dim)' }} />
               <input
@@ -837,7 +880,11 @@ export function TableTabView({
                   editable={editable}
                   orderBy={orderBy}
                   orderDir={orderDir}
-                  onSort={handleSort}
+                  onSort={(column) => guard(() => handleSort(column))}
+                  layoutKey={`${connection.id}:${database}.${schema}.${table}`}
+                  onFilterValue={(column, value, exclude) => guard(() => filterByValue(column, value, exclude))}
+                  lookup={lookup}
+                  findTrigger={findTrigger}
                   pendingUpdates={pendingUpdates}
                   pendingDeletes={pendingDeletes}
                   pendingInserts={pendingInserts}

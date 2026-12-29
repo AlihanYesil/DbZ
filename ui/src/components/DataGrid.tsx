@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState, useEffect } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   ArrowUpDown,
   Copy,
@@ -14,12 +16,21 @@ import {
   Check,
   Code2,
   Pencil,
+  EyeOff,
+  Filter,
+  Pin,
+  PinOff,
+  Search,
 } from 'lucide-react'
 import { CellValue, ColumnInfo, DbEngine, ResultColumn } from '../types/db'
 import { quoteIdent, tryFormatJson } from '../lib/utils'
 import { toInList } from '../lib/sqlList'
 import { coerceDraft, normalizeNumber } from '../lib/values'
 import { readClipboard, rememberCopy } from '../lib/gridClipboard'
+import { arrange, EMPTY_LAYOUT, GridLayout, isDefault, moveColumn } from '../lib/gridLayout'
+import { matches, replaceText } from '../lib/findReplace'
+import { valueProblem } from '../lib/values'
+import { DatePick, FindBar, FindState, isDateType, Lookup, LookupList } from './GridExtras'
 
 interface DataGridProps {
   columns: ResultColumn[]
@@ -49,6 +60,24 @@ interface DataGridProps {
   onAppendRows?: (rows: Array<Record<string, CellValue>>) => void
   searchQuery?: string
   rowOffset?: number
+  /** verilirse sütun düzeni bu anahtarla saklanır */
+  layoutKey?: string
+  /** hücre menüsünden "bu değere göre filtrele" */
+  onFilterValue?: (column: ResultColumn, value: CellValue, exclude: boolean) => void
+  lookup?: Lookup
+  /** her artışta bul / değiştir kutusu açılır */
+  findTrigger?: number
+}
+
+interface ColumnTools {
+  frozen: number
+  hidden: number
+  custom: boolean
+  hide: (names: string[]) => void
+  freeze: (names: string[]) => void
+  move: (from: string, to: string) => void
+  showAll: () => void
+  reset: () => void
 }
 
 export type RowRef = { row: number; isInsert: boolean }
@@ -66,8 +95,56 @@ export function deleteRows(list: RowRef[], marked: Set<number>, toggle: (row: nu
 const DEFAULT_COL_WIDTH = 165
 const ROW_NUM_WIDTH = 52
 const ROW_HEIGHT = 31
+const HEADER_HEIGHT = 34
+const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
 
-export function DataGrid({
+const layoutStore = (key?: string) => (key ? `dbz_cols:${key}` : null)
+
+function readLayout(key: string | null): GridLayout {
+  try {
+    const saved = key ? (JSON.parse(localStorage.getItem(key) || 'null') as GridLayout | null) : null
+    return saved ? { ...EMPTY_LAYOUT, ...saved } : EMPTY_LAYOUT
+  } catch {
+    return EMPTY_LAYOUT
+  }
+}
+
+/** Sütun düzeni burada uygulanır: alttaki tablo yalnızca görünen sütunları sırayla alır. */
+export function DataGrid(props: DataGridProps) {
+  const key = layoutStore(props.layoutKey)
+  const [layout, setLayout] = useState(() => readLayout(key))
+  const names = useMemo(() => props.columns.map((c) => c.name), [props.columns])
+  const view = useMemo(() => arrange(names, layout), [names, layout])
+  const plain = view.indices.length === names.length && view.indices.every((from, to) => from === to)
+  const columns = useMemo(() => (plain ? props.columns : view.indices.map((i) => props.columns[i])), [plain, view, props.columns])
+  const rows = useMemo(() => (plain ? props.rows : props.rows.map((row) => view.indices.map((i) => row[i]))), [plain, view, props.rows])
+
+  const change = (next: GridLayout) => {
+    setLayout(next)
+    if (!key) return
+    try {
+      if (isDefault(next)) localStorage.removeItem(key)
+      else localStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      // yer kalmadıysa saklanmaz
+    }
+  }
+
+  const tools: ColumnTools = {
+    frozen: view.frozen,
+    hidden: view.hidden,
+    custom: !isDefault(layout),
+    hide: (hidden) => change({ ...layout, hidden: [...new Set([...layout.hidden, ...hidden])], frozen: layout.frozen.filter((n) => !hidden.includes(n)) }),
+    freeze: (frozen) => change({ ...layout, frozen }),
+    move: (from, to) => change(moveColumn(names, layout, from, to)),
+    showAll: () => change({ ...layout, hidden: [] }),
+    reset: () => change(EMPTY_LAYOUT),
+  }
+
+  return <Grid {...props} columns={columns} rows={rows} tools={tools} />
+}
+
+function Grid({
   columns,
   rows,
   tableColumnsMeta,
@@ -94,7 +171,18 @@ export function DataGrid({
   onAppendRows,
   searchQuery = '',
   rowOffset = 0,
-}: DataGridProps) {
+  onFilterValue,
+  lookup,
+  findTrigger = 0,
+  tools,
+}: DataGridProps & { tools: ColumnTools }) {
+  const [find, setFind] = useState<FindState | null>(null)
+  // liste yalnızca yazılınca daralır; açılışta hücredeki değer arama sayılmaz
+  const [search, setSearch] = useState('')
+  const [editRect, setEditRect] = useState<DOMRect | null>(null)
+  const dragColumn = useRef<string | null>(null)
+  // Shift + ok ile genişleyen seçimin hareketli ucu
+  const extentRef = useRef<{ display: number; col: number } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const cancelledRef = useRef(false)
   const origBeforeEditRef = useRef<{ existed: boolean; value: CellValue } | null>(null)
@@ -264,6 +352,8 @@ export function DataGrid({
     const { value } = getEffectiveValue(rowIdx, colIdx, isInsert)
     origBeforeEditRef.current = { existed, value }
     setSelectedCell({ row: rowIdx, col: colIdx, isInsert })
+    setSearch('')
+    setEditRect(null)
     setEditing({
       row: rowIdx,
       col: colIdx,
@@ -332,6 +422,12 @@ export function DataGrid({
       selectAll()
       return
     }
+    if (mod && (e.key.toLowerCase() === 'h' || e.key.toLowerCase() === 'f')) {
+      e.preventDefault()
+      openFind()
+      return
+    }
+    if (selectedCell && !e.altKey && (!picked || picked.kind === 'cells') && navigate(e)) return
     if (picked) {
       // Delete: seçili satırlar; hücre seçiminde yanlışlıkla silinmesin diye Ctrl+Delete
       if (editable && e.key === 'Delete' && (mod || picked.kind === 'rows') && pickedRows.length > 0) {
@@ -393,6 +489,131 @@ export function DataGrid({
         copyText(cellText, 'Hücre değeri')
       }
     }
+  }
+
+  const displayOf = (sel: { row: number; isInsert?: boolean }) => (sel.isInsert ? filteredRowIndices.length + sel.row : filteredRowIndices.indexOf(sel.row))
+
+  const leftOf = (col: number) => ROW_NUM_WIDTH + columns.slice(0, col).reduce((sum, c) => sum + getColWidth(c), 0)
+
+  const reveal = (display: number, col: number) => {
+    const el = scrollRef.current
+    if (!el) return
+    const top = display * ROW_HEIGHT
+    if (top < el.scrollTop) el.scrollTop = top
+    else if (top + ROW_HEIGHT + HEADER_HEIGHT > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_HEIGHT + HEADER_HEIGHT - el.clientHeight
+    if (col < tools.frozen) return
+    const left = leftOf(col)
+    const stuck = leftOf(tools.frozen)
+    const width = getColWidth(columns[col])
+    if (left - stuck < el.scrollLeft) el.scrollLeft = left - stuck
+    else if (left + width > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.min(left - stuck, left + width - el.clientWidth)
+  }
+
+  const goTo = (display: number, col: number) => {
+    const { row, isInsert } = rowRef(display)
+    extentRef.current = null
+    setPicked(null)
+    setSelectedCell({ row, col, isInsert })
+    cellAnchorRef.current = { display, col }
+    reveal(display, col)
+  }
+
+  // Ok tuşları, Home / End, PageUp / PageDown, Tab: Shift seçimi genişletir, Ctrl kenara atlar
+  const navigate = (e: React.KeyboardEvent) => {
+    if (!selectedCell) return false
+    const anchor = { display: displayOf(selectedCell), col: selectedCell.col }
+    if (anchor.display < 0) return false
+    const extend = e.shiftKey && e.key !== 'Tab'
+    const from = extend && picked && extentRef.current ? extentRef.current : anchor
+    const mod = e.ctrlKey || e.metaKey
+    const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 300) - HEADER_HEIGHT) / ROW_HEIGHT) - 1)
+    let { display, col } = from
+    const step = ARROWS[e.key]
+    if (step) {
+      display = step[0] ? (mod ? (step[0] < 0 ? 0 : totalDisplayRows - 1) : display + step[0]) : display
+      col = step[1] ? (mod ? (step[1] < 0 ? 0 : columns.length - 1) : col + step[1]) : col
+    } else if (e.key === 'Home' || e.key === 'End') {
+      col = e.key === 'Home' ? 0 : columns.length - 1
+      if (mod) display = e.key === 'Home' ? 0 : totalDisplayRows - 1
+    } else if (e.key === 'PageUp' || e.key === 'PageDown') {
+      display += e.key === 'PageUp' ? -page : page
+    } else if (e.key === 'Tab' && !mod) {
+      col += e.shiftKey ? -1 : 1
+      // uçtaysa odak tablodan çıkabilsin
+      if (col < 0 || col >= columns.length) return false
+    } else return false
+    e.preventDefault()
+    display = Math.max(0, Math.min(totalDisplayRows - 1, display))
+    col = Math.max(0, Math.min(columns.length - 1, col))
+    if (extend) {
+      extentRef.current = { display, col }
+      cellAnchorRef.current = anchor
+      setPicked(display === anchor.display && col === anchor.col ? null : { kind: 'cells', set: rectKeys(anchor, { display, col }, new Set()) })
+      reveal(display, col)
+    } else goTo(display, col)
+    return true
+  }
+
+  const focusGrid = () => setTimeout(() => scrollRef.current?.focus({ preventScroll: true }), 0)
+
+  const openFind = () => setFind((f) => f ?? { find: '', by: '', column: '', matchCase: false, wholeCell: false })
+  useEffect(() => {
+    if (findTrigger > 0) openFind()
+  }, [findTrigger])
+
+  const found: { display: number; col: number }[] = []
+  if (find?.find) {
+    for (let display = 0; display < totalDisplayRows; display++) {
+      const { row, isInsert } = rowRef(display)
+      for (let col = 0; col < columns.length; col++) {
+        if (find.column && columns[col].name !== find.column) continue
+        const { value } = getEffectiveValue(row, col, isInsert)
+        if (value !== null && value !== undefined && matches(String(value), find.find, find)) found.push({ display, col })
+      }
+    }
+  }
+
+  const findNext = (back: boolean, skipCurrent = true) => {
+    if (!found.length) return
+    const at = selectedCell ? displayOf(selectedCell) * columns.length + selectedCell.col : -1
+    const key = (m: { display: number; col: number }) => m.display * columns.length + m.col
+    const next = back
+      ? [...found].reverse().find((m) => key(m) < at) ?? found[found.length - 1]
+      : found.find((m) => (skipCurrent ? key(m) > at : key(m) >= at)) ?? found[0]
+    goTo(next.display, next.col)
+  }
+
+  /** Yazılabiliyorsa yazar; anahtar, kimlik ya da türe uymayan değer atlanır. */
+  const replaceAt = (display: number, col: number) => {
+    if (!find) return false
+    const { row, isInsert } = rowRef(display)
+    if (!isInsert && pendingDeletes.has(row)) return false
+    const column = columns[col]
+    const meta = tableColumnsMeta?.find((m) => m.name === column.name)
+    if (meta?.isIdentity || meta?.isPrimaryKey || column.isBinary || column.dataType === 'timestamp') return false
+    const text = replaceText(String(getEffectiveValue(row, col, isInsert).value), find.find, find.by, find)
+    const value = coerceDraft(column, text, false)
+    if (value === null && meta?.isNullable === false) return false
+    if (value !== null && column.isNumeric && !Number.isFinite(Number(value))) return false
+    if (value !== null && column.isBoolean && !/^(true|false|1|0|t|f|yes|no)$/i.test(text.trim())) return false
+    if (meta && valueProblem(meta, value)) return false
+    if (isInsert) onEditInsertCell?.(row, column.name, value)
+    else onEditCell?.(row, column.name, value)
+    return true
+  }
+
+  const replaceOne = () => {
+    const current = selectedCell && found.find((m) => m.display === displayOf(selectedCell) && m.col === selectedCell.col)
+    if (!current) return findNext(false)
+    if (!replaceAt(current.display, current.col)) onCopyToast?.('Bu hücre değiştirilemez (anahtar ya da türe uymayan değer)')
+    findNext(false)
+  }
+
+  const replaceAll = () => {
+    let written = 0
+    for (const m of found) if (replaceAt(m.display, m.col)) written++
+    const skipped = found.length - written
+    onCopyToast?.(`${written} hücre değiştirildi${skipped > 0 ? `, ${skipped} hücre atlandı (anahtar ya da türe uymayan değer)` : ''}`)
   }
 
   const copyText = (text: string, label: string) => {
@@ -471,6 +692,7 @@ export function DataGrid({
     }
 
     cellAnchorRef.current = here
+    extentRef.current = null
     if (e.ctrlKey || e.metaKey) {
       const key = cellKey(display, col)
       if (current.has(key)) {
@@ -760,6 +982,32 @@ export function DataGrid({
 
   return (
     <div className="relative flex w-full h-full overflow-hidden">
+      {find && (
+        <FindBar
+          state={find}
+          columns={columns.map((c) => c.name)}
+          count={found.length}
+          editable={editable}
+          onChange={setFind}
+          onNext={(back) => findNext(back)}
+          onReplace={replaceOne}
+          onReplaceAll={replaceAll}
+          onClose={() => {
+            setFind(null)
+            focusGrid()
+          }}
+        />
+      )}
+      {tools.hidden > 0 && (
+        <button
+          type="button"
+          onClick={tools.showAll}
+          className="absolute bottom-3 right-4 z-30 px-2.5 py-1 rounded-lg text-[11.5px] font-medium"
+          style={{ background: 'var(--bg-elevated)', boxShadow: 'var(--shadow-md)', color: 'var(--accent)' }}
+        >
+          {tools.hidden} sütun gizli · Göster
+        </button>
+      )}
       {/* Main virtualized scroll grid */}
       <div
         ref={scrollRef}
@@ -804,8 +1052,30 @@ export function DataGrid({
                     width: w,
                     borderColor: 'var(--border)',
                     background: picked?.kind === 'cols' && picked.set.has(colIdx) ? 'var(--accent-soft)' : undefined,
+                    ...(colIdx < tools.frozen
+                      ? {
+                          position: 'sticky' as const,
+                          left: leftOf(colIdx),
+                          zIndex: 25,
+                          background: picked?.kind === 'cols' && picked.set.has(colIdx) ? 'linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-elevated)' : 'var(--bg-elevated)',
+                        }
+                      : null),
                   }}
-                  title="Sütunu seç (Ctrl / Shift ile çoklu)"
+                  data-column={col.name}
+                  draggable
+                  onDragStart={(e) => {
+                    dragColumn.current = col.name
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', col.name)
+                  }}
+                  onDragOver={(e) => dragColumn.current && e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    if (dragColumn.current) tools.move(dragColumn.current, col.name)
+                    dragColumn.current = null
+                  }}
+                  onDragEnd={() => (dragColumn.current = null)}
+                  title="Sütunu seç (Ctrl / Shift ile çoklu); sürükleyerek taşı"
                   onClick={(e) => pick('cols', colIdx, e)}
                   onContextMenu={(e) => openBulkMenu('cols', colIdx, e)}
                 >
@@ -939,7 +1209,23 @@ export function DataGrid({
                             : undefined,
                           boxShadow: isSelected ? 'inset 0 0 0 1.5px var(--accent)' : undefined,
                           justifyContent: col.isNumeric && !isNull ? 'flex-end' : 'flex-start',
+                          // sabit hücre altından kayanları göstermesin: renkler düz zeminin üstüne biner
+                          ...(colIdx < tools.frozen
+                            ? {
+                                position: 'sticky' as const,
+                                left: leftOf(colIdx),
+                                zIndex: 5,
+                                background: [
+                                  isPicked(vRow.index, colIdx) ? 'var(--accent-soft)' : !isInsert && modified ? 'rgba(245, 158, 11, 0.13)' : null,
+                                  isInsert ? 'rgba(16, 185, 129, 0.10)' : isDeleted ? 'rgba(239, 68, 68, 0.10)' : vRow.index % 2 === 1 ? 'var(--bg-row-alt)' : null,
+                                ]
+                                  .flatMap((tint) => (tint ? [`linear-gradient(${tint}, ${tint})`] : []))
+                                  .concat('var(--bg-surface)')
+                                  .join(', '),
+                              }
+                            : null),
                         }}
+                        data-cell={`${vRow.index}:${col.name}`}
                         onMouseDown={(e) => {
                           if (!isEditing) startCellSelect(vRow.index, colIdx, e)
                         }}
@@ -958,10 +1244,19 @@ export function DataGrid({
                         }}
                       >
                         {isEditing ? (
-                          <div className="flex items-center gap-1 w-full h-full">
+                          <div
+                            className="flex items-center gap-1 w-full h-full"
+                            onBlur={(e) => {
+                              // takvim düğmesine geçiş düzenlemeyi bitirmez
+                              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitEdit()
+                            }}
+                          >
                             <input
                               autoFocus
-                              onFocus={(e) => e.currentTarget.select()}
+                              onFocus={(e) => {
+                                e.currentTarget.select()
+                                setEditRect(e.currentTarget.getBoundingClientRect())
+                              }}
                               className="w-full h-[23px] px-1.5 rounded text-[12px] font-mono-sql outline-none cursor-text"
                               style={{
                                 background: 'var(--bg-app)',
@@ -973,6 +1268,7 @@ export function DataGrid({
                               onChange={(e) => {
                                 const val = e.target.value
                                 setEditing({ ...editing, draft: val, isNull: false })
+                                setSearch(val)
                                 stageLiveValue(editing.row, editing.col, Boolean(editing.isInsert), val, false)
                               }}
                               onKeyDown={(e) => {
@@ -980,9 +1276,11 @@ export function DataGrid({
                                 if (e.key === 'Enter') {
                                   e.preventDefault()
                                   commitEdit()
+                                  focusGrid()
                                 } else if (e.key === 'Escape') {
                                   e.preventDefault()
                                   cancelEdit()
+                                  focusGrid()
                                 } else if (e.key === 'Tab') {
                                   e.preventDefault()
                                   const nextCol = e.shiftKey ? editing.col - 1 : editing.col + 1
@@ -994,7 +1292,6 @@ export function DataGrid({
                                   }
                                 }
                               }}
-                              onBlur={commitEdit}
                               onPaste={(e) => {
                                 e.stopPropagation()
                                 const text = e.clipboardData.getData('text')
@@ -1023,6 +1320,40 @@ export function DataGrid({
                             >
                               NULL
                             </button>
+                            {isDateType(col.dataType) && !(engine === 'mssql' && col.dataType === 'timestamp') && (
+                              <DatePick
+                                draft={editing.isNull ? '' : editing.draft}
+                                onDone={(keep) => {
+                                  if (keep) commitEdit()
+                                  else cancelEdit()
+                                  focusGrid()
+                                }}
+                                onPick={(val) => {
+                                  setEditing({ ...editing, draft: val, isNull: false })
+                                  stageLiveValue(editing.row, editing.col, Boolean(editing.isInsert), val, false)
+                                }}
+                              />
+                            )}
+                            {(() => {
+                              const meta = tableColumnsMeta?.find((m) => m.name === col.name)
+                              if (!lookup || !editRect || !meta?.foreignTable || !meta.foreignColumn) return null
+                              return (
+                                <LookupList
+                                  anchor={editRect}
+                                  column={meta}
+                                  search={search}
+                                  lookup={lookup}
+                                  onPick={(picked) => {
+                                    const val = picked === null ? '' : String(picked)
+                                    stageLiveValue(editing.row, editing.col, Boolean(editing.isInsert), val, picked === null)
+                                    cancelledRef.current = true
+                                    origBeforeEditRef.current = null
+                                    setEditing(null)
+                                    focusGrid()
+                                  }}
+                                />
+                              )
+                            })()}
                           </div>
                         ) : isNull ? (
                           <span
@@ -1078,12 +1409,68 @@ export function DataGrid({
           className="fixed z-50 min-w-[210px] rounded-xl p-1.5 animate-pop"
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 220),
-            top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - (picked ? 400 : 290))),
+            top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - (picked ? 460 : 390))),
+            maxHeight: 'calc(100vh - 16px)',
+            overflowY: 'auto',
             background: 'var(--bg-elevated)',
             boxShadow: 'var(--shadow-md)',
           }}
           onClick={(e) => e.stopPropagation()}
         >
+          {contextMenu.bulkOnly && picked?.kind === 'cols' && (
+            <>
+              {(() => {
+                const chosen = [...picked.set].sort((a, b) => a - b).map((i) => columns[i].name)
+                const first = columns[contextMenu.col]?.name
+                const run = (action: () => void) => () => {
+                  action()
+                  setPicked(null)
+                  setContextMenu(null)
+                }
+                return (
+                  <>
+                    {chosen.length < columns.length && (
+                      <MenuItem icon={<EyeOff size={13} />} label={chosen.length > 1 ? `${chosen.length} Sütunu Gizle` : 'Sütunu Gizle'} onClick={run(() => tools.hide(chosen))} />
+                    )}
+                    <MenuItem icon={<Pin size={13} />} label="Bu Sütuna Kadar Sabitle" onClick={run(() => tools.freeze(columns.slice(0, contextMenu.col + 1).map((c) => c.name)))} />
+                    {tools.frozen > 0 && <MenuItem icon={<PinOff size={13} />} label="Sabitlemeyi Kaldır" onClick={run(() => tools.freeze([]))} />}
+                    {contextMenu.col > 0 && <MenuItem icon={<ArrowLeft size={13} />} label="Sola Taşı" onClick={run(() => tools.move(first, columns[contextMenu.col - 1].name))} />}
+                    {contextMenu.col < columns.length - 1 && <MenuItem icon={<ArrowRight size={13} />} label="Sağa Taşı" onClick={run(() => tools.move(first, columns[contextMenu.col + 1].name))} />}
+                    {tools.hidden > 0 && <MenuItem icon={<Eye size={13} />} label={`Gizli ${tools.hidden} Sütunu Göster`} onClick={run(tools.showAll)} />}
+                    {tools.custom && <MenuItem icon={<RotateCcw size={13} />} label="Sütun Düzenini Sıfırla" onClick={run(tools.reset)} />}
+                  </>
+                )
+              })()}
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+            </>
+          )}
+          {!contextMenu.bulkOnly && onFilterValue && !contextMenu.isInsert && !columns[contextMenu.col].isBinary && !columns[contextMenu.col].isJson && (
+            <>
+              {[false, true].map((exclude) => (
+                <MenuItem
+                  key={String(exclude)}
+                  icon={<Filter size={13} />}
+                  label={exclude ? 'Bu Değeri Hariç Tut' : 'Bu Değere Göre Filtrele'}
+                  onClick={() => {
+                    // sunucudaki değer: bekleyen (kaydedilmemiş) değişiklik aranmaz
+                    onFilterValue(columns[contextMenu.col], rows[contextMenu.row]?.[contextMenu.col] ?? null, exclude)
+                    setContextMenu(null)
+                  }}
+                />
+              ))}
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+            </>
+          )}
+          {!contextMenu.bulkOnly && (
+            <MenuItem
+              icon={<Search size={13} />}
+              label={editable ? 'Bul ve Değiştir… (Ctrl+H)' : 'Bul… (Ctrl+F)'}
+              onClick={() => {
+                openFind()
+                setContextMenu(null)
+              }}
+            />
+          )}
           {editable && !contextMenu.bulkOnly && (
             <>
               <MenuItem

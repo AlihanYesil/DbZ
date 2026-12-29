@@ -1,5 +1,6 @@
 // Sorgu sonucunu tablo sekmesindeki gibi düzenleme: hücre, yeni satır, silme, kaydetme.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createLookup } from '../lib/lookup'
 import { Loader2, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react'
 import { CellValue, ConnectionProfile, DataChangesResult, DbObjectInfo, QueryResult, SchemaInfo, TableStructure } from '../types/db'
 import { rpc } from '../lib/rpc'
@@ -96,6 +97,7 @@ export function ResultEditor({
   const [previewSql, setPreviewSql] = useState<string | null>(null)
   const count = pendingCount(pending)
   const rootRef = useRef<HTMLDivElement>(null)
+  const lookup = useMemo(() => createLookup(connection, target.database), [connection, target.database])
 
   const meta = useMemo(
     () => target.columns.map((c) => target.structure.columns.find((s) => s.name === c.name)!),
@@ -260,6 +262,7 @@ export function ResultEditor({
             onChange((p) => ({ ...p, inserts: p.inserts.map((row, x) => (x === i ? Object.fromEntries(Object.entries(row).filter(([k]) => k !== column)) : row)) }))
           }
           onToggleDeleteRow={toggleDelete}
+          lookup={lookup}
           onDeleteInsertRow={removeInsert}
           onSelectedRowChange={setSelected}
           onSelectedRowsChange={setSelectedRows}

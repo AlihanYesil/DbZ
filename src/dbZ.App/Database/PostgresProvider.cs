@@ -697,6 +697,13 @@ public sealed class PostgresProvider : IDatabaseProvider
         }
     }
 
+    // Metin değerin türünü sunucu sütundan çıkarsın: date, timestamp, uuid, json, enum sütunları "text" kabul etmez
+    private static void AddValue(NpgsqlCommand cmd, string name, object value)
+    {
+        if (value is string text) cmd.Parameters.Add(new NpgsqlParameter(name, NpgsqlTypes.NpgsqlDbType.Unknown) { Value = text });
+        else cmd.Parameters.AddWithValue(name, value);
+    }
+
     public async Task<DataChangesResult> ApplyChangesAsync(ConnectionProfile profile, DataChangesRequest request, bool previewOnly, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
@@ -763,7 +770,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                         var pn = $"@p{i++}";
                         colNames.Add(QuoteIdent(kv.Key));
                         pNames.Add(pn);
-                        cmd.Parameters.AddWithValue(pn, ReaderHelper.UnwrapJsonValue(kv.Value) ?? DBNull.Value);
+                        AddValue(cmd, pn, ReaderHelper.UnwrapJsonValue(kv.Value) ?? DBNull.Value);
                     }
                     cmd.CommandText = $"INSERT INTO {fullName} ({string.Join(", ", colNames)}) VALUES ({string.Join(", ", pNames)})";
                 }
@@ -780,7 +787,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                 {
                     var pn = $"@s{i++}";
                     setParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                    cmd.Parameters.AddWithValue(pn, ReaderHelper.UnwrapJsonValue(kv.Value) ?? DBNull.Value);
+                    AddValue(cmd, pn, ReaderHelper.UnwrapJsonValue(kv.Value) ?? DBNull.Value);
                 }
                 var whereParts = new List<string>();
                 foreach (var kv in upd.Keys)
@@ -794,7 +801,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                     {
                         var pn = $"@w{i++}";
                         whereParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                        cmd.Parameters.AddWithValue(pn, val);
+                        AddValue(cmd, pn, val);
                     }
                 }
                 cmd.CommandText = $"UPDATE {fullName} SET {string.Join(", ", setParts)} WHERE {string.Join(" AND ", whereParts)}";
@@ -817,7 +824,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                     {
                         var pn = $"@d{i++}";
                         whereParts.Add($"{QuoteIdent(kv.Key)} = {pn}");
-                        cmd.Parameters.AddWithValue(pn, val);
+                        AddValue(cmd, pn, val);
                     }
                 }
                 cmd.CommandText = $"DELETE FROM {fullName} WHERE {string.Join(" AND ", whereParts)}";
