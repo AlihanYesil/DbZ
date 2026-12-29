@@ -38,7 +38,13 @@ public sealed class MainForm : Form
         _router = new RpcRouter(
             onThemeChanged: dark => BeginInvoke(() => ApplyWindowTheme(dark)),
             saveFileAsync: SaveFileDialogAsync,
-            pickFileAsync: PickDatabaseFileAsync
+            pickFileAsync: PickDatabaseFileAsync,
+            // pencere kapanınca Program kurulumu başlatır; kaydedilmemiş iş varsa önce sorulur
+            installUpdate: path => BeginInvoke(() =>
+            {
+                PendingInstaller = path;
+                Close();
+            })
         );
 
         _webView = new WebView2
@@ -55,6 +61,9 @@ public sealed class MainForm : Form
 
     private bool _closeConfirmed;
 
+    /// <summary>Uygulama kapandıktan sonra çalıştırılacak güncelleme kurulumu.</summary>
+    public string? PendingInstaller { get; private set; }
+
     // Kaydedilmemiş satır değişikliği ya da açık işlem varsa kapatmadan sorulur
     private async void ConfirmCloseAsync(object? sender, FormClosingEventArgs e)
     {
@@ -69,7 +78,11 @@ public sealed class MainForm : Form
         }
         catch { }
         if (pending && MessageBox.Show(this, Msg.T("Kaydedilmemiş değişiklik ya da açık işlem var. Kapatılırsa kaybolur.\n\nYine de kapatılsın mı?", "There are unsaved changes or an open transaction. They are lost if you close.\n\nClose anyway?"),
-                "dbZ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                "dbZ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        {
+            PendingInstaller = null; // kullanıcı kapatmaktan vazgeçti
+            return;
+        }
         _closeConfirmed = true;
         BeginInvoke(Close);
     }

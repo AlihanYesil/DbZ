@@ -68,6 +68,7 @@ import { hasUnsavedQuery, loadWorkspace, saveWorkspace } from './lib/workspace'
 import { ImportModal, ImportPreset } from './components/ImportModal'
 import type { TableMenuRequest } from './components/ExplorerSidebar'
 import { L, lang, saveLang } from './i18n'
+import { UpdateNotice } from './components/UpdateNotice'
 
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -646,6 +647,8 @@ export function App() {
 
         {/* Right Status & Tools */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <UpdateNotice onToast={toast} />
+
           {activeConn && (
             <div
               className="hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-full border text-[11.5px] mr-1"

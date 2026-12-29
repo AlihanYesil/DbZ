@@ -23,6 +23,12 @@ static class Program
 
         ApplicationConfiguration.Initialize();
         var devMode = args.Contains("--dev", StringComparer.OrdinalIgnoreCase);
-        Application.Run(new MainForm(devMode));
+        // kurulum sihirbazı ve kaldırıcı, uygulama açıkken dosyaların üstüne yazmasın
+        var mutex = new Mutex(false, "dbZ-app");
+        var form = new MainForm(devMode);
+        Application.Run(form);
+        mutex.Dispose();
+        if (form.PendingInstaller is { } installer)
+            System.Diagnostics.Process.Start(installer, "/SILENT /SP- /NORESTART");
     }
 }

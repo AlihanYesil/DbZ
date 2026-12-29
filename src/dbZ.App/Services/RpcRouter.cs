@@ -18,6 +18,8 @@ public sealed class RpcRouter
     private readonly OracleProvider _oracle = new();
     private readonly MongoProvider _mongo = new();
     private readonly DebugService _debug = new();
+    private readonly Updater _updater = new();
+    private readonly Action<string>? _installUpdate;
     private readonly Func<Task<string?>> _pickFileAsync;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _inflight = new();
     private readonly Action<bool> _onThemeChanged;
@@ -29,8 +31,9 @@ public sealed class RpcRouter
         PropertyNameCaseInsensitive = true,
     };
 
-    public RpcRouter(Action<bool> onThemeChanged, Func<string, string, string, Task<bool>> saveFileAsync, Func<Task<string?>> pickFileAsync)
+    public RpcRouter(Action<bool> onThemeChanged, Func<string, string, string, Task<bool>> saveFileAsync, Func<Task<string?>> pickFileAsync, Action<string>? installUpdate = null)
     {
+        _installUpdate = installUpdate;
         _pickFileAsync = pickFileAsync;
         _onThemeChanged = onThemeChanged;
         _saveFileAsync = saveFileAsync;
@@ -64,10 +67,24 @@ public sealed class RpcRouter
                 return new
                 {
                     name = "dbZ",
-                    version = "1.1.0",
+                    version = Updater.Current.ToString(),
                     runtime = Environment.Version.ToString(),
                     os = Environment.OSVersion.VersionString,
                 };
+
+            case "update.check":
+                return await _updater.CheckAsync();
+
+            case "update.install":
+            {
+                var installer = await _updater.DownloadAsync();
+                _installUpdate?.Invoke(installer);
+                return new { ok = true };
+            }
+
+            case "update.openPage":
+                Updater.OpenReleasesPage();
+                return new { ok = true };
 
             case "app.setTheme":
             {
