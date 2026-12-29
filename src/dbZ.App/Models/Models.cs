@@ -123,6 +123,8 @@ public sealed class ColumnInfo
     public string? DefaultValue { get; set; }
     public bool IsPrimaryKey { get; set; }
     public bool IsIdentity { get; set; }
+    /// <summary>Hesaplanan sütun; değer yazılamaz.</summary>
+    public bool IsComputed { get; set; }
     public bool IsForeignKey { get; set; }
     public string? ForeignSchema { get; set; }
     public string? ForeignTable { get; set; }

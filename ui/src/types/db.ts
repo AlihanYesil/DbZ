@@ -71,6 +71,7 @@ export interface ColumnInfo {
   defaultValue?: string | null
   isPrimaryKey: boolean
   isIdentity: boolean
+  isComputed?: boolean
   isForeignKey: boolean
   foreignSchema?: string | null
   foreignTable?: string | null

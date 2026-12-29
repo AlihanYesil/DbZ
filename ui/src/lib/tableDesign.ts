@@ -1,5 +1,6 @@
 // Tablo tasarımı: mevcut yapıyı okuma, yeni tablo ve değişiklik SQL'i.
 import { DbEngine } from '../types/db'
+import { columnDependencies, growsInPlace, ResizedColumn } from './columnDependencies'
 import { dbQuery } from './dbQuery'
 import { TableRef } from './tableOps'
 import { mssqlType, readTable, Column, Table } from './transfer'
@@ -207,6 +208,8 @@ export async function alterSql(t: TableRef, table: Table, columns: DesignColumn[
   const renames: string[] = []
   const adds: string[] = []
   const addKey: string[] = []
+  const resized: ResizedColumn[] = []
+  const droppedColumns: string[] = []
 
   const primary = table.keys.find((k) => k.kind === 'primary')
   if (keyChanged && primary) dropKey.push(`ALTER TABLE ${target} ${e === 'mysql' ? 'DROP PRIMARY KEY' : `DROP CONSTRAINT ${id(primary.name)}`}`)
@@ -219,6 +222,7 @@ export async function alterSql(t: TableRef, table: Table, columns: DesignColumn[
       const constraint = constraints.get(name)
       if (constraint) drops.push(`ALTER TABLE ${target} DROP CONSTRAINT ${id(constraint)}`)
       drops.push(`ALTER TABLE ${target} DROP COLUMN ${id(name)}`)
+      droppedColumns.push(name)
       continue
     }
     const newName = next.name.trim()
@@ -242,6 +246,7 @@ export async function alterSql(t: TableRef, table: Table, columns: DesignColumn[
       const constraint = constraints.get(name)
       if (constraint && (typeChanged || defaultChanged)) changes.push(`ALTER TABLE ${target} DROP CONSTRAINT ${id(constraint)}`)
       if (typeChanged || nullChanged) {
+        resized.push({ name, inPlace: !nullChanged && growsInPlace(old.type, next.type) })
         const collation = table.columns.find((c) => c.name === name)?.collation
         const keep = collation && /char|text/i.test(next.type) && /char|text/i.test(old.type) ? ` COLLATE ${collation}` : ''
         changes.push(`${column} ${next.type.trim()}${keep} ${nullable ? 'NULL' : 'NOT NULL'}`)
@@ -268,7 +273,10 @@ export async function alterSql(t: TableRef, table: Table, columns: DesignColumn[
   }
   if (keyChanged && newKey.length) addKey.push(`ALTER TABLE ${target} ADD PRIMARY KEY (${newKey.map((c) => id(c.name.trim())).join(', ')})`)
 
-  return [...dropKey, ...drops, ...changes, ...renames, ...adds, ...addKey]
+  // bağımlılar yalnız SQL Server'da toplanır; adlandırmadan önce eski adlarla geri kurulur
+  const bound = await columnDependencies((sql) => run(t, sql), target, resized, droppedColumns, keyChanged)
+
+  return [...dropKey, ...bound.drop, ...drops, ...changes, ...bound.create, ...renames, ...adds, ...addKey]
 }
 
 /** SQL Server ve PostgreSQL'de tüm adımlar tek transaction'dır; MySQL ve SQLite adım adım uygular. */

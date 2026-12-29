@@ -227,7 +227,8 @@ public sealed class PostgresProvider : IDatabaseProvider
                     WHERE con.conrelid = a.attrelid AND con.contype = 'p' AND a.attnum = ANY(con.conkey)
                 ) AS is_pk,
                 (a.attidentity <> '' OR COALESCE(pg_get_expr(ad.adbin, ad.adrelid), '') LIKE 'nextval(%') AS is_identity,
-                col_description(a.attrelid, a.attnum) AS comment
+                col_description(a.attrelid, a.attnum) AS comment,
+                to_jsonb(a) ->> 'attgenerated' = 's' AS is_computed
             FROM pg_attribute a
             JOIN pg_class c ON c.oid = a.attrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -255,6 +256,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                     IsPrimaryKey = r.GetBoolean(6),
                     IsIdentity = r.GetBoolean(7),
                     Comment = r.IsDBNull(8) ? null : r.GetString(8),
+                    IsComputed = !r.IsDBNull(9) && r.GetBoolean(9),
                 });
             }
         }

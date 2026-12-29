@@ -206,6 +206,8 @@ public sealed class MySqlProvider : IDatabaseProvider
                 DefaultValue = r.IsDBNull(5) ? null : Text(r, 5),
                 IsPrimaryKey = Text(r, 6) == "PRI",
                 IsIdentity = Text(r, 7).Contains("auto_increment", StringComparison.OrdinalIgnoreCase),
+                // "DEFAULT_GENERATED" ifade varsayılanıdır, hesaplanan sütun değil
+                IsComputed = Text(r, 7).Contains("VIRTUAL GENERATED", StringComparison.OrdinalIgnoreCase) || Text(r, 7).Contains("STORED GENERATED", StringComparison.OrdinalIgnoreCase),
                 MaxLength = length is > int.MaxValue ? int.MaxValue : (int?)length,
                 Precision = (int?)Number(r, 9),
                 Scale = (int?)Number(r, 10),

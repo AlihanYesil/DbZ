@@ -15,7 +15,6 @@ import {
   MODES,
   Target,
   TargetColumn,
-  columnKind,
   convert,
   inferType,
   runImport,
@@ -36,6 +35,7 @@ interface MapRow {
   dataType: string
   key: boolean
   identity: boolean
+  position?: number // tablodaki sırası; sırayla eşleştirme için
 }
 
 interface Job {
@@ -223,13 +223,13 @@ export function ImportModal({
         }))
       } else {
         const structure = await rpc<TableStructure>('schema.tableStructure', { connectionId, database, schema: j.schema, table: j.table })
-        const usable = structure.columns.filter(
-          (c) => columnKind(c.dataType) !== 'binary'
-        )
-        mapping = usable.map((c, i) => {
+        mapping = structure.columns.flatMap((c, i) => {
+          // hesaplanan ve rowversion sütunlarına değer yazılamaz; sıra numarası korunur
+          if (c.isComputed || /^(rowversion|timestamp)$/i.test(c.dataType)) return []
           const byName = fields.findIndex((f) => bare(f) === bare(c.name))
           const source = range.fieldRow > 0 ? byName : i < fields.length ? i : -1
           return {
+            position: i,
             source,
             target: c.name,
             dataType: c.dataType,
@@ -401,7 +401,7 @@ export function ImportModal({
     patch(job.sheet, {
       mapping: job.mapping.map((m, i) => ({
         ...m,
-        source: kind === 'none' ? -1 : kind === 'direct' ? (i < fields.length ? i : -1) : fields.findIndex((f) => bare(f) === bare(m.target)),
+        source: kind === 'none' ? -1 : kind === 'direct' ? ((m.position ?? i) < fields.length ? (m.position ?? i) : -1) : fields.findIndex((f) => bare(f) === bare(m.target)),
       })),
     })
   }

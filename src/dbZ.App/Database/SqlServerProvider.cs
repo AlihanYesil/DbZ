@@ -248,7 +248,8 @@ public sealed class SqlServerProvider : IDatabaseProvider
                 c.is_identity,
                 CAST(c.max_length AS int),
                 CAST(c.precision AS int),
-                CAST(c.scale AS int)
+                CAST(c.scale AS int),
+                c.is_computed
             FROM sys.columns c
             JOIN sys.objects o ON o.object_id = c.object_id
             JOIN sys.schemas s ON s.schema_id = o.schema_id
@@ -277,6 +278,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
                     MaxLength = r.IsDBNull(8) ? null : r.GetInt32(8),
                     Precision = r.IsDBNull(9) ? null : r.GetInt32(9),
                     Scale = r.IsDBNull(10) ? null : r.GetInt32(10),
+                    IsComputed = r.GetBoolean(11),
                 });
             }
         }

@@ -113,7 +113,10 @@ export function convert(v: string | number | boolean | null, dataType: string, o
     // SQLite tarihleri metin saklar; alışılmış biçim boşlukludur
     return `${d.day}${o.sqlite ? ' ' : 'T'}${d.time}${d.fraction ? `.${d.fraction.slice(0, digits)}` : ''}`
   } else if (kind === 'binary') {
-    throw new Error(L('binary sütuna içe aktarma desteklenmiyor'))
+    // dışa aktarma ikili veriyi 0x… metni olarak yazar
+    const hex = /^0x((?:[0-9a-f]{2})*)$/i.exec(String(v).trim())?.[1]
+    if (hex === undefined) throw new Error(L('ikili veri 0x… biçiminde olmalı'))
+    return `0x${hex}`
   } else out = String(v)
 
   const problem = valueProblem({ dataType } as never, out)
@@ -171,6 +174,10 @@ function literal(v: CellValue, col: TargetColumn, engine: DbEngine): string {
   if (typeof v === 'boolean') return engine === 'mssql' ? (v ? '1' : '0') : v ? 'TRUE' : 'FALSE'
   const kind = columnKind(col.dataType)
   if (kind === 'int' || kind === 'number') return String(v)
+  if (kind === 'binary') {
+    const hex = String(v).slice(2)
+    return engine === 'mssql' ? `0x${hex}` : engine === 'postgres' ? `'\\x${hex}'` : `X'${hex}'`
+  }
   return textLiteral(String(v), engine)
 }
 

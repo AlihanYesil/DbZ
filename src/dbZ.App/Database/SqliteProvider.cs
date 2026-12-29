@@ -120,6 +120,7 @@ public sealed class SqliteProvider : IDatabaseProvider
                 DefaultValue = r[4] == null ? null : Text(r[4]),
                 IsPrimaryKey = Number(r[5]) > 0,
                 IsIdentity = Number(r[5]) > 0 && pkCount == 1 && lower == "integer",
+                IsComputed = Number(r[6]) is 2 or 3,
             };
         }).ToList();
     }

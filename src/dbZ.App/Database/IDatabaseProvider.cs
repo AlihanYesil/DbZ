@@ -112,7 +112,7 @@ public static class ReaderHelper
                 val is double d && (double.IsNaN(d) || double.IsInfinity(d)) ? d.ToString() :
                 val is float f && (float.IsNaN(f) || float.IsInfinity(f)) ? f.ToString() :
                 val is decimal m ? m.ToString(System.Globalization.CultureInfo.InvariantCulture) :
-                val is long l && Math.Abs(l) > 9007199254740991L ? l.ToString() : // preserve JS int64 precision
+                val is long l && (l > 9007199254740991L || l < -9007199254740991L) ? l.ToString() : // preserve JS int64 precision (Math.Abs long.MinValue değerinde patlar)
                 val is ulong u && u > 9007199254740991UL ? u.ToString() :
                 val,
             Guid g => g.ToString(),
