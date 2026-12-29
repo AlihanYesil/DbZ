@@ -100,6 +100,8 @@ jobs:
         run: |
           tag="v$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/dbZ.App/dbZ.csproj)"
           names=$(gh release view "$tag" --json assets --jq '.assets[].name') || { echo "$tag yayımlanmamış"; exit 0; }
+          # taslak: release.yml dosyalarını şu an kendisi yüklüyor
+          [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false ] || exit 0
           for file in paket/*; do
             grep -qxF "$(basename "$file")" <<< "$names" || gh release upload "$tag" "$file"
           done

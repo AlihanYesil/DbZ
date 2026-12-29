@@ -57,4 +57,5 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/installer/* --title "dbZ ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        # sürüm commit'inin açıklaması sürüm notu olur
+        run: gh release create "$GITHUB_REF_NAME" dist/installer/* --title "dbZ ${GITHUB_REF_NAME#v}" --notes "$(git log -1 --format=%b)" --generate-notes --verify-tag
