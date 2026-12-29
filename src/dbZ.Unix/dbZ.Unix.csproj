@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Linux ve macOS sürümü. Veritabanı ve servis kodu Windows projesiyle ortaktır; yalnızca pencere farklıdır. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>dbZ</AssemblyName>
+    <RootNamespace>dbZ</RootNamespace>
+    <Company>dbZ</Company>
+    <Product>dbZ</Product>
+    <!-- sürüm tek yerden: Windows projesi -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../dbZ.App/dbZ.csproj')), '&lt;Version&gt;([^&lt;]+)').Groups[1].Value)</Version>
+    <SatelliteResourceLanguages>en;tr</SatelliteResourceLanguages>
+    <!-- dosya izni ve anahtarlık kodu yalnızca Unix'te derlenir -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../dbZ.App/Database/**/*.cs" LinkBase="Database" />
+    <Compile Include="../dbZ.App/Models/**/*.cs" LinkBase="Models" />
+    <Compile Include="../dbZ.App/Services/**/*.cs" LinkBase="Services" />
+    <Compile Include="../dbZ.App/Msg.cs" Link="Msg.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Photino.NET" Version="4.0.16" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="MongoDB.Driver" Version="3.14.2" />
+    <PackageReference Include="MySqlConnector" Version="3.1.0" />
+    <PackageReference Include="Npgsql" Version="9.0.3" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.0.1" />
+    <PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.26.401" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <PackageReference Include="StackExchange.Redis" Version="3.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../ui/dist/**/*" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../../ui/dist')" />
+    <None Include="../../assets/dbZ.png" Link="dbZ.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using dbZ.Database;
@@ -19,10 +18,10 @@ public sealed class Job
     public string Time { get; set; } = "03:00";
 }
 
-/// <summary>Kayıtlı işler; zamanlananlar Windows Görev Zamanlayıcı'dan "dbZ.exe --job id" ile çalışır.</summary>
+/// <summary>Kayıtlı işler; zamanlananları işletim sistemi "dbZ --job id" ile çalıştırır.</summary>
 public sealed class JobStore
 {
-    private static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "dbZ");
+    private static readonly string Dir = AppPaths.Data;
     private static readonly string FilePath = Path.Combine(Dir, "jobs.json");
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
@@ -51,9 +50,9 @@ public sealed class JobStore
         var jobs = List();
         var old = jobs.FirstOrDefault(j => j.Id == job.Id);
         if (job.Schedule != "")
-            await SchtasksAsync(ScheduleArguments(job, Environment.ProcessPath!));
+            await Scheduler.AddAsync(job);
         else if (old is { Schedule: not "" })
-            await SchtasksAsync(["/Delete", "/TN", TaskName(job.Id), "/F"]);
+            await Scheduler.RemoveAsync(job.Id);
 
         jobs.RemoveAll(j => j.Id == job.Id);
         jobs.Add(job);
@@ -65,42 +64,9 @@ public sealed class JobStore
     {
         var jobs = List();
         if (jobs.FirstOrDefault(j => j.Id == id) is { Schedule: not "" })
-            await SchtasksAsync(["/Delete", "/TN", TaskName(id), "/F"]);
+            await Scheduler.RemoveAsync(id);
         jobs.RemoveAll(j => j.Id == id);
         Write(jobs);
-    }
-
-    private static string TaskName(string id) => $@"dbZ\{id}";
-
-    public static string[] ScheduleArguments(Job job, string exe)
-    {
-        if (!TimeOnly.TryParse(job.Time, out var time)) throw new ArgumentException(Msg.T("Saat geçersiz.", "Invalid time."));
-        var every = job.Schedule switch
-        {
-            "hourly" => "HOURLY",
-            "daily" => "DAILY",
-            "weekly" => "WEEKLY",
-            _ => throw new ArgumentException(Msg.T("Zamanlama geçersiz.", "Invalid schedule.")),
-        };
-        return ["/Create", "/TN", TaskName(job.Id), "/TR", $"\"{exe}\" --job {job.Id}", "/SC", every, "/ST", time.ToString("HH:mm"), "/F"];
-    }
-
-    private static async Task SchtasksAsync(string[] arguments)
-    {
-        var start = new ProcessStartInfo("schtasks.exe")
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-        };
-        foreach (var a in arguments) start.ArgumentList.Add(a);
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = await process.StandardError.ReadToEndAsync();
-        await output;
-        await process.WaitForExitAsync();
-        if (process.ExitCode != 0) throw new InvalidOperationException(Msg.T("Görev Zamanlayıcı: ", "Task Scheduler: ") + error.Trim());
     }
 
     /// <summary>İşi çalıştırır, sonucu jobs.log'a yazar ve özet döndürür.</summary>
@@ -118,7 +84,7 @@ public sealed class JobStore
             {
                 if (conn.Engine != "mssql") throw new InvalidOperationException(Msg.T("Yedek işi yalnızca SQL Server'da çalışır.", "Backup jobs only work with SQL Server."));
                 // yol sunucudadır
-                var path = job.Folder.TrimEnd('\\', '/') + $"\\{safe}-{stamp}.bak";
+                var path = job.Folder.TrimEnd('\\', '/') + (job.Folder.Contains('/') ? "/" : "\\") + $"{safe}-{stamp}.bak";
                 var sql = $"BACKUP DATABASE [{database.Replace("]", "]]")}] TO DISK = N'{path.Replace("'", "''")}' WITH INIT";
                 var backup = await provider.ExecuteQueryAsync(conn, database, sql, 1, Guid.NewGuid().ToString("N"), cts.Token);
                 if (!backup.Ok) throw new InvalidOperationException(backup.Error);

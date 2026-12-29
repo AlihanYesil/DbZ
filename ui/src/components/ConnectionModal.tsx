@@ -209,7 +209,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
                 {initial ? L('Bağlantıyı Düzenle') : L('Yeni Veritabanı Bağlantısı')}
               </h2>
               <p className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-                {L('Şifreler Windows DPAPI ile yerel olarak şifrelenerek saklanır')}
+                {L('Şifreler bu bilgisayarda şifrelenerek saklanır')}
               </p>
             </div>
           </div>

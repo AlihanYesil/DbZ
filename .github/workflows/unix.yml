@@ -1,0 +1,105 @@
+# Linux ve macOS paketleri: derler, gerçekten açıp dener ve ölçer.
+name: Linux ve macOS
+
+on:
+  push:
+    branches: [main, linux-macos]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  paket:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, rid: linux-x64 }
+          - { os: macos-15, rid: osx-arm64, arch: arm64 }
+          - { os: macos-15-intel, rid: osx-x64, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Arayüzü test et ve derle
+        working-directory: ui
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Uygulamayı yayımla
+        run: |
+          echo "VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/dbZ.App/dbZ.csproj)" >> "$GITHUB_ENV"
+          dotnet publish src/dbZ.Unix/dbZ.Unix.csproj -c Release -r ${{ matrix.rid }} --self-contained -p:PublishReadyToRun=true -o dist/publish
+
+      - name: Paketle (Linux)
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/build.sh dist/publish "$VERSION" dist/paket
+
+      - name: Paketle (macOS)
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/build.sh dist/publish "$VERSION" ${{ matrix.arch }} dist/paket
+
+      - name: Kur ve dene (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ./dist/paket/*.deb xvfb openbox imagemagick gnome-keyring
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+          eval "$(echo -n deneme | gnome-keyring-daemon --unlock --components=secrets)"
+          xvfb-run -a -s '-screen 0 1500x950x24' bash -c 'openbox & sleep 1; node packaging/smoke/smoke.mjs /opt/dbZ ekran.png'
+
+      - name: Kur ve dene (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -quiet -mountpoint /tmp/dmg dist/paket/*.dmg
+          cp -R /tmp/dmg/dbZ.app /Applications/
+          codesign --verify --deep --strict /Applications/dbZ.app
+          open /Applications/dbZ.app
+          sleep 8
+          pgrep -x dbZ
+          screencapture -x paket.png
+          pkill -x dbZ
+          node packaging/smoke/smoke.mjs /Applications/dbZ.app/Contents/MacOS ekran.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekran-${{ matrix.rid }}
+          path: '*.png'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paket-${{ matrix.rid }}
+          path: dist/paket/*
+
+  # Windows sürümü zaten yayımlanmışsa Linux ve macOS dosyalarını aynı Release'e ekler; var olan dosyaya dokunmaz.
+  ekle:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: paket
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: paket-*
+          merge-multiple: true
+          path: paket
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/dbZ.App/dbZ.csproj)"
+          names=$(gh release view "$tag" --json assets --jq '.assets[].name') || { echo "$tag yayımlanmamış"; exit 0; }
+          for file in paket/*; do
+            grep -qxF "$(basename "$file")" <<< "$names" || gh release upload "$tag" "$file"
+          done

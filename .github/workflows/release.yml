@@ -9,7 +9,13 @@ permissions:
   contents: write
 
 jobs:
+  unix:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/unix.yml
+
   release:
+    needs: unix
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +47,14 @@ jobs:
           & $iscc "/DAppVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" installer\dbZ.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: paket-*
+          merge-multiple: true
+          path: dist/installer
+
       - name: Release yayımla
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/installer/*.exe --title "dbZ ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/installer/* --title "dbZ ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag

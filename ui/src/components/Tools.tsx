@@ -497,7 +497,7 @@ function Jobs({ connections, initial, busy, setBusy }: BodyProps) {
     act(async () => {
       const saved = await rpc<Job>('jobs.save', { ...job })
       setJob(saved)
-      return saved.schedule ? L('Kaydedildi ve Windows Görev Zamanlayıcı’ya eklendi.') : L('Kaydedildi (zamanlanmadı).')
+      return saved.schedule ? L('Kaydedildi ve sistemin zamanlayıcısına eklendi.') : L('Kaydedildi (zamanlanmadı).')
     })
 
   const run = () =>

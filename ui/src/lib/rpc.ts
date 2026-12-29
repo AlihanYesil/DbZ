@@ -1,6 +1,7 @@
 import { QueryResult } from '../types/db'
 import { normalizeResult } from './values'
 import { L } from '../i18n'
+import { loopbackCall, loopbackKey } from './nativeHost'
 
 declare global {
   interface Window {
@@ -40,11 +41,15 @@ function ensureListener() {
   })
 }
 
-export const isNativeHost = () => Boolean(window.chrome?.webview?.postMessage)
+export const isNativeHost = () => Boolean(window.chrome?.webview?.postMessage) || loopbackKey !== null
 
 export async function rpc<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
   if (!isNativeHost()) {
     return browserFallback<T>(method, params)
+  }
+  if (loopbackKey !== null) {
+    const data = await loopbackCall(method, params)
+    return (method === 'query.execute' || method === 'table.data' ? normalizeResult(data as QueryResult) : data) as T
   }
   ensureListener()
   const id = `r_${Date.now()}_${++counter}`

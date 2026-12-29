@@ -60,7 +60,7 @@ export function HomeLaunchpad({
                 <Zap size={13} style={{ color: 'var(--accent)' }} /> {L('Yerel .NET 10')}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck size={13} style={{ color: 'var(--ok)' }} /> {L('DPAPI Şifreli Kayıt')}
+                <ShieldCheck size={13} style={{ color: 'var(--ok)' }} /> {L('Şifreli Kayıt')}
               </span>
             </div>
           </div>

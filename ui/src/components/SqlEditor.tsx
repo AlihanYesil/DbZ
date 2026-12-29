@@ -248,7 +248,11 @@ export function SqlEditor({
             return true
           },
         }),
+        // arayüz her yerde Ctrl yazar; macOS'ta Cmd'nin yanında Ctrl de çalışsın
         keymap.of([
+          { key: 'Ctrl-Enter', run: runSmart },
+          { key: 'Ctrl-r', run: runSmart, preventDefault: true },
+          { key: 'Ctrl-Shift-Enter', run: runAll },
           { key: 'Mod-Enter', run: runSmart },
           { key: 'F5', run: runSmart },
           { key: 'Mod-r', run: runSmart, preventDefault: true },

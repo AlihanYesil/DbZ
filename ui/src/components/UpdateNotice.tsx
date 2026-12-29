@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowDownCircle, Loader2 } from 'lucide-react'
 import { isNativeHost, rpc } from '../lib/rpc'
+import { loopbackKey } from '../lib/nativeHost'
 import { L } from '../i18n'
 
 interface UpdateInfo {
@@ -85,6 +86,8 @@ export function UpdateNotice({ onToast }: { onToast: (type: 'error', title: stri
           <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
             {info.installable
               ? L('Güncelleme indirilip kurulacak; uygulama kapanır ve yeniden açılır.')
+              : loopbackKey !== null
+              ? L('Yeni sürümü indirme sayfasından alın.')
               : L('Bu kopya kurulum sihirbazıyla kurulmamış. Yeni sürümü indirme sayfasından alın.')}
           </div>
           <div className="flex justify-end gap-2">

@@ -3,8 +3,7 @@ namespace dbZ;
 /// <summary>Arayüze ve pencerelere giden mesajların dili. Dil arayüzde seçilir ve dosyada saklanır.</summary>
 public static class Msg
 {
-    private static readonly string File = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "dbZ", "language.txt");
+    private static readonly string File = Path.Combine(Services.AppPaths.Data, "language.txt");
 
     private static bool _english = Read();
 
@@ -13,7 +12,6 @@ public static class Msg
     public static void SetLanguage(string? language)
     {
         _english = language == "en";
-        Directory.CreateDirectory(Path.GetDirectoryName(File)!);
         System.IO.File.WriteAllText(File, _english ? "en" : "tr");
     }
 

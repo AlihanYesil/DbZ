@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using dbZ.Models;
@@ -21,10 +20,8 @@ public sealed class ConnectionStore
 
     public ConnectionStore()
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        _dataDir = Path.Combine(appData, "dbZ");
-        Directory.CreateDirectory(_dataDir);
-        MigrateLegacyData(Path.Combine(appData, "VeloDB"), _dataDir);
+        _dataDir = AppPaths.Data;
+        MigrateLegacyData(Path.Combine(AppPaths.Root, "VeloDB"), _dataDir);
         _connectionsPath = Path.Combine(_dataDir, "connections.json");
         _historyPath = Path.Combine(_dataDir, "history.json");
         _savedQueriesPath = Path.Combine(_dataDir, "saved_queries.json");
@@ -50,7 +47,7 @@ public sealed class ConnectionStore
     {
         if (string.IsNullOrEmpty(plain)) return "";
         var bytes = Encoding.UTF8.GetBytes(plain);
-        var protectedBytes = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
+        var protectedBytes = Secrets.Protect(bytes);
         return Convert.ToBase64String(protectedBytes);
     }
 
@@ -60,7 +57,7 @@ public sealed class ConnectionStore
         try
         {
             var protectedBytes = Convert.FromBase64String(encrypted);
-            var bytes = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
+            var bytes = Secrets.Unprotect(protectedBytes);
             return Encoding.UTF8.GetString(bytes);
         }
         catch

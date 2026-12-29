@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=dbZ
+Comment=Database client
+Comment[tr]=Veritabanı yönetim uygulaması
+Exec=/opt/dbZ/dbZ
+Icon=dbz
+Terminal=false
+Categories=Development;Database;
+StartupWMClass=dbZ

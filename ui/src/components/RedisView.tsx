@@ -333,7 +333,7 @@ function StringEditor({ item, truncated, write }: { item: Item; truncated: boole
         spellCheck={false}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); save() }
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); save() }
           if (e.key === 'Escape') setText(item.value.t)
         }}
         className={`${inputClass} flex-1 min-h-0 resize-none`}
