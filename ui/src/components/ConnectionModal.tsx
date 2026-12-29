@@ -57,18 +57,22 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
   const [formError, setFormError] = useState<string | null>(null)
 
   const switchEngine = (next: DbEngine) => {
+    if (next === engine) return
     setEngine(next)
     setTestResult(null)
-    if (!initial) {
-      const d = ENGINES[next]
-      setPort(d.port)
-      setDatabase(d.database)
-      setUsername(d.user)
-      setUseWindowsAuth(false)
-      setColor(d.color)
-      setEncrypt(next !== 'redis' && next !== 'mongodb') // yerel Redis / MongoDB çoğunlukla TLS kullanmaz
-      setHost(next === 'sqlite' ? '' : 'localhost')
-    }
+    // düzenlenen bağlantının kendi türüne dönülürse kayıtlı bilgileri, başka türde o türün varsayılanları gelir
+    const saved = initial?.engine === next ? initial : null
+    const d = ENGINES[next]
+    setPort(saved?.port ?? d.port)
+    setDatabase(saved?.database ?? d.database)
+    setUsername(saved?.username ?? d.user)
+    setUseWindowsAuth(saved?.useWindowsAuth ?? false)
+    setEncrypt(saved?.encrypt ?? (next !== 'redis' && next !== 'mongodb')) // yerel Redis / MongoDB çoğunlukla TLS kullanmaz
+    if (!initial) setColor(d.color)
+    // sunucu adresi türe bağlı değildir, yazılan korunur; SQLite'ta aynı alan dosya yoludur
+    if (saved) setHost(saved.host)
+    else if (next === 'sqlite') setHost('')
+    else if (engine === 'sqlite') setHost('localhost')
   }
 
   const applyConnectionString = () => {
@@ -78,7 +82,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
       return
     }
     setFormError(null)
-    if (parsed.engine) setEngine(parsed.engine)
+    if (parsed.engine) switchEngine(parsed.engine) // metinde yazmayan alanlar o türün varsayılanı olur
     if (parsed.host) setHost(parsed.host)
     if (parsed.port) setPort(parsed.port)
     if (parsed.database) setDatabase(parsed.database)
@@ -182,7 +186,6 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade"
       style={{ background: 'rgba(3, 6, 12, 0.72)', backdropFilter: 'blur(8px)' }}
-      onClick={onClose}
     >
       <div
         className="w-full max-w-[600px] rounded-2xl overflow-hidden animate-pop"

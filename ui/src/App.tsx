@@ -1243,7 +1243,7 @@ export function App() {
       )}
 
       {saveDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade" style={{ background: 'rgba(3,6,12,0.65)', backdropFilter: 'blur(6px)' }} onClick={() => setSaveDialog(null)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade" style={{ background: 'rgba(3,6,12,0.65)', backdropFilter: 'blur(6px)' }}>
           <div className="w-full max-w-[380px] rounded-2xl p-5 space-y-4 animate-pop" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }} onClick={(e) => e.stopPropagation()}>
             <h3 className="text-[15px] font-semibold">{L('Sorguyu Kaydet')}</h3>
             <input
