@@ -1,4 +1,4 @@
-export type DbEngine = 'postgres' | 'mssql' | 'mysql' | 'redis' | 'sqlite'
+export type DbEngine = 'postgres' | 'mssql' | 'mysql' | 'redis' | 'sqlite' | 'oracle' | 'mongodb'
 
 export interface ConnectionProfile {
   id: string
@@ -227,6 +227,7 @@ export type WorkspaceTab =
       objectKind: 'table' | 'view' | 'matview'
       initialSubTab?: 'data' | 'structure' | 'ddl'
     }
+  | { id: string; kind: 'debug'; title: string; connectionId: string; database: string; schema: string; name: string }
   | {
       id: string
       kind: 'diagram'

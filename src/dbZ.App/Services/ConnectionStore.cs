@@ -164,11 +164,11 @@ public sealed class ConnectionStore
                 Group = incoming.Group?.Trim() ?? "",
                 Starred = incoming.Starred,
                 Color = string.IsNullOrWhiteSpace(incoming.Color) ? "#3b82f6" : incoming.Color,
-                Engine = incoming.Engine is "mssql" or "mysql" or "redis" or "sqlite" ? incoming.Engine : "postgres",
+                Engine = incoming.Engine is "mssql" or "mysql" or "redis" or "sqlite" or "oracle" or "mongodb" ? incoming.Engine : "postgres",
                 Host = incoming.Host?.Trim() ?? "localhost",
-                Port = incoming.Port > 0 ? incoming.Port : incoming.Engine switch { "mssql" => 1433, "mysql" => 3306, "redis" => 6379, "sqlite" => 0, _ => 5432 },
+                Port = incoming.Port > 0 ? incoming.Port : incoming.Engine switch { "mssql" => 1433, "mysql" => 3306, "redis" => 6379, "sqlite" => 0, "oracle" => 1521, "mongodb" => 27017, _ => 5432 },
                 Database = string.IsNullOrWhiteSpace(incoming.Database)
-                    ? incoming.Engine switch { "mssql" => "master", "mysql" => "", "redis" => "0", "sqlite" => "main", _ => "postgres" }
+                    ? incoming.Engine switch { "mssql" => "master", "mysql" => "", "redis" => "0", "sqlite" => "main", "oracle" => "FREEPDB1", "mongodb" => "test", _ => "postgres" }
                     : incoming.Database.Trim(),
                 Username = incoming.Username?.Trim() ?? "",
                 EncryptedPassword = encrypted,

@@ -20,7 +20,7 @@ import {
   HighlightStyle,
   foldGutter,
 } from '@codemirror/language'
-import { sql, PostgreSQL, MSSQL, MySQL, SQLite } from '@codemirror/lang-sql'
+import { sql, PostgreSQL, MSSQL, PLSQL, MySQL, SQLite } from '@codemirror/lang-sql'
 import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search'
 import { tags as t } from '@lezer/highlight'
@@ -156,8 +156,8 @@ export function SqlEditor({
     const sel = state.selection.main
     const selectedText = sel.empty ? '' : state.sliceDoc(sel.from, sel.to)
     const line = state.doc.lineAt(sel.head)
-    const stmts = splitSqlStatements(docText)
-    const active = stmts.length > 0 ? getStatementAtCursor(docText, sel.head) : null
+    const stmts = splitSqlStatements(docText, engine)
+    const active = stmts.length > 0 ? getStatementAtCursor(docText, sel.head, engine) : null
 
     // Highlight active statement only when multiple statements exist and nothing selected
     const shouldHighlight = !readOnly && sel.empty && stmts.length > 1 && active != null
@@ -183,7 +183,7 @@ export function SqlEditor({
       return true
     }
     const docText = view.state.doc.toString()
-    const stmt = getStatementAtCursor(docText, sel.head)
+    const stmt = getStatementAtCursor(docText, sel.head, engine)
     if (stmt) {
       callbacksRef.current.onExecute?.(stmt.text, 'current')
     } else {
@@ -267,7 +267,7 @@ export function SqlEditor({
         ]),
         langComp.current.of(
           sql({
-            dialect: engine === 'mssql' ? MSSQL : engine === 'mysql' ? MySQL : engine === 'sqlite' ? SQLite : PostgreSQL,
+            dialect: engine === 'oracle' ? PLSQL : engine === 'mssql' ? MSSQL : engine === 'mysql' ? MySQL : engine === 'sqlite' ? SQLite : PostgreSQL,
             schema: buildSchemaDict(completions),
             upperCaseKeywords: true,
           })
@@ -319,7 +319,7 @@ export function SqlEditor({
     view.dispatch({
       effects: langComp.current.reconfigure(
         sql({
-          dialect: engine === 'mssql' ? MSSQL : engine === 'mysql' ? MySQL : engine === 'sqlite' ? SQLite : PostgreSQL,
+          dialect: engine === 'oracle' ? PLSQL : engine === 'mssql' ? MSSQL : engine === 'mysql' ? MySQL : engine === 'sqlite' ? SQLite : PostgreSQL,
           schema: buildSchemaDict(completions),
           upperCaseKeywords: true,
         })
@@ -392,7 +392,7 @@ export function SqlEditor({
             onClick={() => {
               const v = viewRef.current!
               const docText = v.state.doc.toString()
-              const stmt = getStatementAtCursor(docText, v.state.selection.main.head)
+              const stmt = getStatementAtCursor(docText, v.state.selection.main.head, engine)
               callbacksRef.current.onExecute?.(stmt ? stmt.text : docText, 'current')
               setCtxMenu(null)
             }}

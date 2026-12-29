@@ -11,7 +11,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { ConnectionProfile, ConnectionTestResult, DbEngine } from '../types/db'
-import { CONNECTION_COLORS, ENGINES, parseConnectionString } from '../lib/utils'
+import { CONNECTION_COLORS, ENGINES, parseConnectionString, splitMongoUri } from '../lib/utils'
 import { rpc } from '../lib/rpc'
 
 interface ConnectionModalProps {
@@ -65,7 +65,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
       setUsername(d.user)
       setUseWindowsAuth(false)
       setColor(d.color)
-      setEncrypt(next !== 'redis') // yerel Redis çoğunlukla TLS kullanmaz
+      setEncrypt(next !== 'redis' && next !== 'mongodb') // yerel Redis / MongoDB çoğunlukla TLS kullanmaz
       setHost(next === 'sqlite' ? '' : 'localhost')
     }
   }
@@ -91,7 +91,10 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
     setShowUriPaste(false)
   }
 
-  const buildPayload = (): ConnectionProfile => ({
+  const buildPayload = (): ConnectionProfile => {
+    const uri = splitMongoUri(host.trim())
+    const embedded = engine === 'mongodb' && uri.username !== ''
+    const payload: ConnectionProfile = {
     id: initial?.id ?? '',
     name: name.trim() || (engine === 'sqlite' ? host.split(/[\\/]/).pop()! : `${database || engine} @ ${host}`),
     group: group.trim(),
@@ -114,7 +117,17 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
     sshKeyPath: sshByKey ? sshKeyPath.trim() : '',
     sshPassword: sshPassword !== '' ? sshPassword : initial?.id ? undefined : '',
     forgetSshHostKey: forgetKey,
-  })
+    }
+    if (!embedded) return payload
+    // adrese yazılan parola şifreli alana taşınır
+    return {
+      ...payload,
+      name: name.trim() || `${payload.database} @ MongoDB`,
+      host: uri.host,
+      username: uri.username,
+      password: uri.password,
+    }
+  }
 
   const pickKeyFile = async () => {
     try {
@@ -291,6 +304,22 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
               soft="var(--sqlite-soft)"
               onClick={() => switchEngine('sqlite')}
             />
+            <EngineCard
+              active={engine === 'oracle'}
+              title="Oracle"
+              subtitle="Port 1521"
+              accent="var(--oracle)"
+              soft="var(--oracle-soft)"
+              onClick={() => switchEngine('oracle')}
+            />
+            <EngineCard
+              active={engine === 'mongodb'}
+              title="MongoDB"
+              subtitle="Port 27017"
+              accent="var(--mongo)"
+              soft="var(--mongo-soft)"
+              onClick={() => switchEngine('mongodb')}
+            />
           </div>
 
           {/* Name & Group */}
@@ -363,7 +392,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
               />
             </div>
             <div className="col-span-4">
-              <FieldLabel>{engine === 'redis' ? 'DB numarası' : 'Veritabanı'}</FieldLabel>
+              <FieldLabel>{engine === 'redis' ? 'DB numarası' : engine === 'oracle' ? 'Servis adı' : 'Veritabanı'}</FieldLabel>
               <input
                 placeholder={engine === 'mysql' ? '(isteğe bağlı)' : ''}
                 value={database}
@@ -405,7 +434,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
           {engine !== 'sqlite' && !(engine === 'mssql' && useWindowsAuth) && (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <FieldLabel>{engine === 'redis' ? 'Kullanıcı (isteğe bağlı)' : 'Kullanıcı Adı'}</FieldLabel>
+                <FieldLabel>{engine === 'redis' || engine === 'mongodb' ? 'Kullanıcı (isteğe bağlı)' : 'Kullanıcı Adı'}</FieldLabel>
                 <input
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -499,13 +528,13 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
 
           {/* Security & Color */}
           <div className="grid grid-cols-2 gap-4 pt-1">
-            <div className={engine === 'sqlite' ? 'hidden' : ''}>
+            <div className={engine === 'sqlite' || engine === 'oracle' ? 'hidden' : ''}>
               <FieldLabel>
                 <span className="inline-flex items-center gap-1">
                   <ShieldCheck size={12} /> Güvenlik / TLS
                 </span>
               </FieldLabel>
-              {engine !== 'mssql' && engine !== 'redis' ? (
+              {engine !== 'mssql' && engine !== 'redis' && engine !== 'oracle' ? (
                 <select
                   value={sslMode}
                   onChange={(e) => setSslMode(e.target.value as ConnectionProfile['sslMode'])}
@@ -674,7 +703,7 @@ function EngineCard({
         className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-[11px] shrink-0"
         style={{ background: active ? accent : 'var(--bg-hover)', color: active ? '#0b0d14' : 'var(--text-muted)' }}
       >
-        {title.startsWith('Postgre') ? 'PG' : title.startsWith('My') ? 'MY' : title === 'Redis' ? 'RD' : title === 'SQLite' ? 'SL' : 'MS'}
+        {title.startsWith('Postgre') ? 'PG' : title.startsWith('My') ? 'MY' : title === 'Redis' ? 'RD' : title === 'SQLite' ? 'SL' : title === 'Oracle' ? 'OR' : title === 'MongoDB' ? 'MG' : 'MS'}
       </div>
       <div className="min-w-0">
         <div className="text-[13px] font-semibold truncate">{title}</div>

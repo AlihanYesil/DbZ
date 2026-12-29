@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Eye, FunctionSquare, Layers, LayoutList, List, Loader2, RefreshCw, Search, Table2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bug, Eye, FunctionSquare, Layers, LayoutList, List, Loader2, RefreshCw, Search, Table2 } from 'lucide-react'
 import { ConnectionProfile, DbObjectInfo, ObjectListKind } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { formatBytes } from '../lib/utils'
@@ -16,6 +16,7 @@ export function ObjectsTabView({
   schema,
   objectKind,
   onOpen,
+  onDebug,
   onMenu,
   version,
   onNew,
@@ -27,6 +28,7 @@ export function ObjectsTabView({
   onOpen: (obj: DbObjectInfo, subTab: 'data' | 'structure') => void
   /** tablolarda sağ tık menüsü */
   onMenu: (obj: DbObjectInfo, x: number, y: number) => void
+  onDebug: (obj: DbObjectInfo) => void
   /** tablo silinince / eklenince artar, liste yenilenir */
   version: number
   /** yeni view / fonksiyon / prosedür şablonu */
@@ -150,11 +152,14 @@ export function ObjectsTabView({
             Yapı
           </ToolButton>
         )}
-        {objectKind === 'view' && (
+        {objectKind === 'view' && connection.engine !== 'mongodb' && (
           <ToolButton disabled={false} onClick={() => onNew('view')} icon={<Eye size={13} />}>Yeni View</ToolButton>
         )}
-        {objectKind === 'function' && (
+        {objectKind === 'function' && connection.engine !== 'mongodb' && (
           <>
+            {(connection.engine === 'postgres' || connection.engine === 'oracle') && (
+              <ToolButton disabled={!current} onClick={() => current && onDebug(current)} icon={<Bug size={13} />}>Hata Ayıkla</ToolButton>
+            )}
             <ToolButton disabled={false} onClick={() => onNew('function')} icon={<FunctionSquare size={13} />}>Yeni Fonksiyon</ToolButton>
             {connection.engine !== 'sqlite' && (
               <ToolButton disabled={false} onClick={() => onNew('procedure')} icon={<FunctionSquare size={13} />}>Yeni Prosedür</ToolButton>

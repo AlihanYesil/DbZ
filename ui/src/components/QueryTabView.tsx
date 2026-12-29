@@ -33,7 +33,8 @@ import {
 } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { splitSqlStatements } from '../lib/sqlStatements'
-import { toCsv, toInsertSql, toJson } from '../lib/utils'
+import { planRequest } from '../lib/plan'
+import { fullTools, toCsv, toInsertSql, toJson } from '../lib/utils'
 import { SqlEditor, EditorSelectionMeta } from './SqlEditor'
 import { QueryBuilder } from './QueryBuilder'
 import { DataGrid } from './DataGrid'
@@ -105,6 +106,23 @@ function getTemplates(engine: DbEngine) {
         : 'WITH ozet AS (\n  SELECT *\n  FROM "public"."tablo_adi"\n  LIMIT 100\n)\nSELECT * FROM ozet;',
     },
   ]
+  if (engine === 'mongodb')
+    return [
+      { label: 'Belgeleri getir', sql: 'db.koleksiyon.find({}).sort({ _id: -1 }).limit(100);' },
+      { label: 'Filtreli arama', sql: 'db.koleksiyon.find({ alan: "deger", sayi: { $gt: 10 } });' },
+      { label: 'Gruplama (aggregate)', sql: 'db.koleksiyon.aggregate([\n  { $group: { _id: "$alan", adet: { $sum: 1 } } },\n  { $sort: { adet: -1 } }\n]);' },
+      { label: 'Belge ekle', sql: 'db.koleksiyon.insertOne({ alan: "deger" });' },
+      { label: 'Güncelle', sql: 'db.koleksiyon.updateMany({ alan: "deger" }, { $set: { alan: "yeni" } });' },
+      { label: 'Sil', sql: 'db.koleksiyon.deleteOne({ alan: "deger" });' },
+    ]
+  if (engine === 'oracle')
+    return [
+      { label: 'SELECT', sql: 'SELECT *\nFROM tablo_adi\nFETCH FIRST 100 ROWS ONLY;' },
+      { label: 'INSERT INTO', sql: "INSERT INTO tablo_adi (sutun1, sutun2)\nVALUES ('deger1', 'deger2');" },
+      { label: 'UPDATE', sql: "UPDATE tablo_adi\nSET sutun1 = 'yeni_deger'\nWHERE id = 1;" },
+      { label: 'DELETE', sql: 'DELETE FROM tablo_adi\nWHERE id = 1;' },
+      { label: 'PL/SQL bloğu', sql: "BEGIN\n  DBMS_OUTPUT.PUT_LINE('merhaba');\nEND;\n/" },
+    ]
   // MySQL: şema ön eki yok, adlar ters tırnakla
   if (engine === 'sqlite') return list.map((t) => ({ ...t, sql: t.sql.replace(/"public"\./g, '') }))
   return engine === 'mysql' ? list.map((t) => ({ ...t, sql: t.sql.replace(/"public"\./g, '').replace(/"/g, '`') })) : list
@@ -189,7 +207,7 @@ export function QueryTabView({
     else onToast('error', 'Kaydedildi ama sonuç yenilenemedi', res.error ?? undefined)
   }
 
-  const runStatements = async (statements: string[], labelPrefix: string) => {
+  const runStatements = async (statements: string[], labelPrefix: string, method: 'query.execute' | 'query.plan' = 'query.execute') => {
     const cleaned = statements.map((s) => s.trim()).filter(Boolean)
     if (cleaned.length === 0 || running) return
     // yeni sonuç eskisinin yerini alır; kaydedilmemiş değişiklik sessizce kaybolmasın
@@ -213,7 +231,7 @@ export function QueryTabView({
         activeReqRef.current = reqId
 
         try {
-          const res = await rpc<QueryResult>('query.execute', {
+          const res = await rpc<QueryResult>(method, {
             connectionId: connection.id,
             database,
             sql: stmt,
@@ -222,7 +240,7 @@ export function QueryTabView({
           })
           collected.push({
             ...context,
-            sql: stmt,
+            sql: method === 'query.plan' ? `SHOWPLAN ${stmt}` : stmt,
             id: reqId,
             label: cleaned.length === 1 ? labelPrefix : `Sonuç ${i + 1}`,
             sqlSnippet: stmt.replace(/\s+/g, ' ').slice(0, 120),
@@ -280,10 +298,10 @@ export function QueryTabView({
 
   const handleEditorExecute = (sqlText: string, execMode: 'selected' | 'current' | 'all') => {
     if (execMode === 'all') {
-      const list = splitSqlStatements(sqlText).map((s) => s.text)
+      const list = splitSqlStatements(sqlText, connection.engine).map((s) => s.text)
       void runStatements(list.length > 0 ? list : [sqlText], 'Sonuç')
     } else if (execMode === 'selected') {
-      const list = splitSqlStatements(sqlText).map((s) => s.text)
+      const list = splitSqlStatements(sqlText, connection.engine).map((s) => s.text)
       void runStatements(list.length > 0 ? list : [sqlText], 'Seçili Sonuç')
     } else {
       void runStatements([sqlText], 'Sonuç')
@@ -342,7 +360,7 @@ export function QueryTabView({
   const handleFormat = () => {
     try {
       const formatted = formatSql(sql, {
-        language: connection.engine === 'mssql' ? 'tsql' : connection.engine === 'mysql' ? 'mysql' : connection.engine === 'sqlite' ? 'sqlite' : 'postgresql',
+        language: connection.engine === 'oracle' ? 'plsql' : connection.engine === 'mssql' ? 'tsql' : connection.engine === 'mysql' ? 'mysql' : connection.engine === 'sqlite' ? 'sqlite' : 'postgresql',
         tabWidth: 2,
         keywordCase: 'upper',
       })
@@ -353,18 +371,18 @@ export function QueryTabView({
     }
   }
 
+  // Yürütme planı: sorgu çalıştırılmaz
   const handleExplain = () => {
     const target = selMeta.selectionLength > 0
       ? selMeta.selectedText.trim()
       : selMeta.activeStatement?.text.trim() || sql.trim()
     if (!target) return
-    if (connection.engine === 'postgres') {
-      void runStatements([`EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)\n${target}`], 'Plan')
-    } else if (connection.engine === 'mysql') {
-      void runStatements([`EXPLAIN\n${target}`], 'Plan')
-    } else if (connection.engine === 'sqlite') {
-      void runStatements([`EXPLAIN QUERY PLAN\n${target}`], 'Plan')
+    const plan = planRequest(connection.engine, target)
+    if ('error' in plan) {
+      onToast('error', 'Plan alınamadı', plan.error)
+      return
     }
+    void runStatements([plan.sql], 'Plan', connection.engine === 'mssql' ? 'query.plan' : 'query.execute')
   }
 
   const handleExport = async (kind: 'csv' | 'json' | 'sql') => {
@@ -442,7 +460,7 @@ export function QueryTabView({
             >
               <Code2 size={12.5} /> SQL Editörü
             </button>
-            <button
+            {fullTools(connection.engine) && <button
               type="button"
               onClick={() => setMode('builder')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-colors"
@@ -452,7 +470,7 @@ export function QueryTabView({
               }}
             >
               <LayoutGrid size={12.5} /> Sorgu Oluşturucu
-            </button>
+            </button>}
           </div>
 
           {mode === 'editor' && (
@@ -545,20 +563,20 @@ export function QueryTabView({
                 )}
               </div>
 
-              {connection.engine !== 'mssql' && (
+              {fullTools(connection.engine) && (
                 <button
-                  type="button"
-                  onClick={handleExplain}
-                  disabled={running}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                  style={{ color: 'var(--text-secondary)' }}
-                  title="EXPLAIN ANALYZE"
-                >
-                  <Zap size={13} /> Plan
-                </button>
-              )}
+                type="button"
+                onClick={handleExplain}
+                disabled={running}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                style={{ color: 'var(--text-secondary)' }}
+                title="Yürütme planını göster (sorgu çalıştırılmaz)"
+              >
+                <Zap size={13} /> Plan
+              </button>)}
 
-              <button
+              {connection.engine !== 'mongodb' && (
+                <button
                 type="button"
                 onClick={handleFormat}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
@@ -566,7 +584,7 @@ export function QueryTabView({
                 title="SQL Formatla (Ctrl+Shift+F)"
               >
                 <Sparkles size={13} /> Formatla
-              </button>
+              </button>)}
 
               <button
                 type="button"

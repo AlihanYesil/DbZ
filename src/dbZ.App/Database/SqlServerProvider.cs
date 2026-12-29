@@ -611,6 +611,72 @@ public sealed class SqlServerProvider : IDatabaseProvider
         }
     }
 
+    // Tahmini yürütme planı. SHOWPLAN açıkken sunucu gelen komutları çalıştırmaz, yalnızca planlar.
+    public async Task<QueryResult> ExplainAsync(ConnectionProfile profile, string database, string sql, string requestId, CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        string[] wanted = ["StmtText", "PhysicalOp", "LogicalOp", "EstimateRows", "EstimateIO", "EstimateCPU", "TotalSubtreeCost", "Warnings"];
+        try
+        {
+            // Havuzsuz ayrı bağlantı: SHOWPLAN ayarı başka sorgulara bulaşamaz
+            var builder = new SqlConnectionStringBuilder(BuildConnectionString(profile, database)) { Pooling = false };
+            await using var conn = new SqlConnection(builder.ConnectionString);
+            await conn.OpenAsync(ct);
+            await using (var on = new SqlCommand("SET SHOWPLAN_ALL ON", conn))
+                await on.ExecuteNonQueryAsync(ct);
+
+            var rows = new List<object?[]>();
+            await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = 0 };
+            using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            do
+            {
+                if (reader.FieldCount == 0) continue;
+                var at = wanted.Select(reader.GetOrdinal).ToArray();
+                while (await reader.ReadAsync(ct))
+                {
+                    var row = at.Select(i => reader.IsDBNull(i) ? null : reader.GetValue(i)).ToArray();
+                    // Ağaç girintisi tabloda kaybolmasın
+                    if (row[0] is string text)
+                    {
+                        var indent = text.Length - text.TrimStart(' ').Length;
+                        row[0] = new string('\u00a0', indent) + text[indent..];
+                    }
+                    rows.Add(row);
+                }
+            } while (await reader.NextResultAsync(ct));
+
+            sw.Stop();
+            return new QueryResult
+            {
+                RequestId = requestId,
+                Ok = true,
+                Columns = wanted.Select((name, i) => new ResultColumn
+                {
+                    Name = i == 0 ? "Plan" : name,
+                    DataType = i is >= 3 and <= 6 ? "float" : "nvarchar",
+                    IsNumeric = i is >= 3 and <= 6,
+                }).ToList(),
+                Rows = rows,
+                RowCount = rows.Count,
+                ElapsedMs = sw.ElapsedMilliseconds,
+                Messages = [$"Tahmini plan alındı ({sw.ElapsedMilliseconds} ms). Sorgu çalıştırılmadı."],
+            };
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return new QueryResult
+            {
+                RequestId = requestId,
+                Ok = false,
+                Cancelled = ct.IsCancellationRequested,
+                ElapsedMs = sw.ElapsedMilliseconds,
+                Error = ct.IsCancellationRequested ? "Sorgu iptal edildi." : ex.Message,
+            };
+        }
+    }
+
     public async Task<QueryResult> GetTableDataAsync(ConnectionProfile profile, TableDataRequest request, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();

@@ -32,6 +32,10 @@
   --redis-soft: rgba(251, 113, 133, 0.14);
   --sqlite: #7dd3fc;
   --sqlite-soft: rgba(125, 211, 252, 0.14);
+  --oracle: #fb923c;
+  --oracle-soft: rgba(251, 146, 60, 0.14);
+  --mongo: #4ade80;
+  --mongo-soft: rgba(74, 222, 128, 0.14);
   --ok: #34d399;
   --ok-soft: rgba(16, 185, 129, 0.14);
   --warn: #fbbf24;
@@ -73,6 +77,10 @@
   --redis-soft: rgba(225, 29, 72, 0.10);
   --sqlite: #0369a1;
   --sqlite-soft: rgba(3, 105, 161, 0.10);
+  --oracle: #c2410c;
+  --oracle-soft: rgba(194, 65, 12, 0.10);
+  --mongo: #15803d;
+  --mongo-soft: rgba(21, 128, 61, 0.10);
   --ok: #059669;
   --ok-soft: rgba(5, 150, 105, 0.10);
   --warn: #d97706;

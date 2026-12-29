@@ -10,7 +10,7 @@ import { dataDiff, structureDiff, SyncResult, SyncSide } from '../lib/sync'
 import { describeTable } from '../lib/tableDesign'
 import { listObjects } from '../lib/transfer'
 import { saveBinary } from '../lib/saveFile'
-import { quoteIdent } from '../lib/utils'
+import { fullTools, quoteIdent } from '../lib/utils'
 
 export type ToolKind = 'monitor' | 'search' | 'dump' | 'sync' | 'jobs'
 
@@ -126,7 +126,7 @@ function useTarget(connections: ConnectionProfile[], initial: Props['initial'], 
   return { conn, database, schema, ready, picker }
 }
 
-const sql = (c: ConnectionProfile) => c.engine !== 'redis'
+const sql = (c: ConnectionProfile) => fullTools(c.engine)
 
 function Grid({ head, rows, action }: { head: string[]; rows: CellValue[][]; action?: (row: CellValue[]) => React.ReactNode }) {
   return (

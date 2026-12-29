@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
   Code2,
   Copy,
   Download,
@@ -11,13 +7,11 @@ import {
   Layers,
   Link2,
   Loader2,
-  Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
   Table2,
-  Trash2,
   X,
   AlertTriangle,
 } from 'lucide-react'
@@ -29,7 +23,7 @@ import {
   TableStructure,
 } from '../types/db'
 import { rpc } from '../lib/rpc'
-import { formatBytes, formatNumber, quoteIdent, toCsv, toInsertSql, toJson } from '../lib/utils'
+import { fullTools, formatBytes, formatNumber, quoteIdent, toCsv, toInsertSql, toJson } from '../lib/utils'
 import { DataGrid } from './DataGrid'
 import { SqlEditor } from './SqlEditor'
 import {
@@ -42,6 +36,8 @@ import {
 import { valueProblem } from '../lib/values'
 import { ExcelExportModal } from './ExcelExportModal'
 import { KeyEditor } from './KeyEditor'
+import { RecordBar } from './RecordBar'
+import { RecordForm } from './RecordForm'
 
 interface TableTabViewProps {
   connection: ConnectionProfile
@@ -53,6 +49,11 @@ interface TableTabViewProps {
   theme: 'dark' | 'light'
   onOpenQueryWithSql: (sql: string, title?: string) => void
   onToast: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void
+}
+
+function mongoFind(table: string, filter: string, sorts: Array<{ column: string; dir: string }>, skip: number, limit: number) {
+  const sort = sorts.map((s) => `${JSON.stringify(s.column)}: ${s.dir === 'DESC' ? -1 : 1}`).join(', ')
+  return `db.getCollection(${JSON.stringify(table)}).find(${filter || '{}'})${sort ? `.sort({ ${sort} })` : ''}${skip ? `.skip(${skip})` : ''}.limit(${limit})`
 }
 
 export function TableTabView({
@@ -100,6 +101,14 @@ export function TableTabView({
   const [showExport, setShowExport] = useState(false)
   const [showExcel, setShowExcel] = useState(false)
 
+  const [view, setView] = useState<'grid' | 'form'>('grid')
+  const [formIndex, setFormIndex] = useState(0)
+  // Ekrandaki verinin geldiği sorgu (durum satırı için)
+  const [loaded, setLoaded] = useState<{ page: number; size: number; sql: string; time: string } | null>(null)
+  const requestRef = useRef<string | null>(null)
+  // Kaydedilmemiş değişiklikleri silecek işlem, onay bekliyor
+  const [confirmAction, setConfirmAction] = useState<{ run: () => void } | null>(null)
+
   const addNewRow = () => {
     setPendingInserts((prev) => [...prev, {}])
     setFocusNewRowTrigger((n) => n + 1)
@@ -125,6 +134,8 @@ export function TableTabView({
   }, [connection.id, database, schema, table, onToast])
 
   const loadData = useCallback(async () => {
+    const requestId = `tbl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    requestRef.current = requestId
     setLoading(true)
     try {
       const res = await rpc<QueryResult>('table.data', {
@@ -138,15 +149,42 @@ export function TableTabView({
         orderDir,
         sorts: appliedSorts.length > 0 ? appliedSorts : undefined,
         filter: appliedFilter || undefined,
+        requestId,
+      })
+      // Durdurulan ya da yerine yenisi başlayan isteğin cevabı ekrana yazılmaz
+      if (requestRef.current !== requestId) return
+      const q = (name: string) => quoteIdent(name, connection.engine)
+      const sorts = appliedSorts.length > 0 ? appliedSorts : orderBy ? [{ column: orderBy, dir: orderDir }] : []
+      const order = sorts.map((s) => `${q(s.column)} ${s.dir}`).join(', ')
+      const skip = (page - 1) * pageSize
+      const top = connection.engine === 'mssql' && skip === 0
+      const limit =
+        connection.engine === 'oracle'
+          ? ` OFFSET ${skip} ROWS FETCH NEXT ${pageSize} ROWS ONLY`
+          : connection.engine !== 'mssql'
+          ? ` LIMIT ${pageSize}${skip ? ` OFFSET ${skip}` : ''}`
+          : skip
+          ? `${order ? '' : ' ORDER BY (SELECT NULL)'} OFFSET ${skip} ROWS FETCH NEXT ${pageSize} ROWS ONLY`
+          : ''
+      setLoaded({
+        page,
+        size: pageSize,
+        time: new Date().toLocaleTimeString('tr-TR'),
+        sql:
+          connection.engine === 'mongodb' ? mongoFind(table, appliedFilter, sorts, skip, pageSize) :
+          `SELECT ${top ? `TOP ${pageSize} ` : ''}* FROM ${q(schema)}.${q(table)}` +
+          (appliedFilter ? ` WHERE ${appliedFilter}` : '') +
+          (order ? ` ORDER BY ${order}` : '') +
+          limit,
       })
       setData(res)
       setPendingUpdates({})
       setPendingDeletes(new Set())
       setPendingInserts([])
     } catch (e) {
-      onToast('error', 'Veri alınamadı', (e as Error).message)
+      if (requestRef.current === requestId) onToast('error', 'Veri alınamadı', (e as Error).message)
     } finally {
-      setLoading(false)
+      if (requestRef.current === requestId) setLoading(false)
     }
   }, [connection.id, database, schema, table, page, pageSize, orderBy, orderDir, appliedSorts, appliedFilter, onToast])
 
@@ -263,6 +301,15 @@ export function TableTabView({
     }
   }
 
+  const stopLoading = () => {
+    const requestId = requestRef.current
+    if (!requestId) return
+    requestRef.current = null
+    setLoading(false)
+    void rpc('query.cancel', { requestId }).catch(() => {})
+    onToast('info', 'Sorgu durduruldu')
+  }
+
   // Ctrl+S: görünen tablo sekmesindeki bekleyen değişiklikleri kaydet
   const rootRef = useRef<HTMLDivElement>(null)
   const saveRef = useRef(() => {})
@@ -307,6 +354,7 @@ export function TableTabView({
         Boolean(target.closest?.('input, textarea, select, .cm-content')) ||
         Boolean(document.querySelector('.fixed.inset-0'))
       if (rootRef.current?.offsetParent) {
+        setConfirmAction(null)
         setPreviewSql(null)
         setShowExport(false)
       }
@@ -433,7 +481,7 @@ export function TableTabView({
   const loadAllRows = async () => {
     const q = (name: string) => quoteIdent(name, connection.engine)
     const sorts = appliedSorts.length > 0 ? appliedSorts : orderBy ? [{ column: orderBy, dir: orderDir }] : []
-    const sql =
+    const sql = connection.engine === 'mongodb' ? mongoFind(table, appliedFilter, sorts, 0, 1_048_575) :
       `SELECT * FROM ${q(schema)}.${q(table)}` +
       (appliedFilter ? `\nWHERE ${appliedFilter}` : '') +
       (sorts.length ? `\nORDER BY ${sorts.map((s) => `${q(s.column)} ${s.dir}`).join(', ')}` : '')
@@ -486,6 +534,90 @@ export function TableTabView({
 
   const totalPages = data?.totalCount ? Math.max(1, Math.ceil(data.totalCount / pageSize)) : null
 
+  // Yenileme ve sayfa değiştirme bekleyen değişiklikleri siler: önce sor
+  const guard = (run: () => void) => {
+    if (changeCount === 0) run()
+    else setConfirmAction({ run })
+  }
+
+  // Kayıtlar: önce sayfadaki satırlar, sonra eklenecek yeni satırlar
+  const rowCount = data?.rows.length ?? 0
+  const recordCount = rowCount + pendingInserts.length
+  const formAt = Math.min(formIndex, Math.max(0, recordCount - 1))
+  const currentRecord: { row: number; isInsert: boolean } | null =
+    view === 'form'
+      ? recordCount === 0
+        ? null
+        : formAt < rowCount
+        ? { row: formAt, isInsert: false }
+        : { row: formAt - rowCount, isInsert: true }
+      : selectedRow && selectedRow.row < (selectedRow.isInsert ? pendingInserts.length : rowCount)
+      ? selectedRow
+      : null
+
+  const addRecord = () => {
+    if (view === 'form') {
+      setPendingInserts((prev) => [...prev, {}])
+      setFormIndex(recordCount)
+    } else addNewRow()
+  }
+
+  const deleteRecord = () => {
+    if (!currentRecord) return
+    const { row, isInsert } = currentRecord
+    if (isInsert) {
+      setPendingInserts((prev) => prev.filter((_, i) => i !== row))
+      setSelectedRow(null)
+    } else {
+      setPendingDeletes((prev) => {
+        const next = new Set(prev)
+        if (next.has(row)) next.delete(row)
+        else next.add(row)
+        return next
+      })
+    }
+  }
+
+  const switchView = (next: 'grid' | 'form') => {
+    if (next === 'form' && view === 'grid' && currentRecord) {
+      setFormIndex(currentRecord.isInsert ? rowCount + currentRecord.row : currentRecord.row)
+    }
+    setView(next)
+  }
+
+  // Oklar: tablo görünümünde sayfa, form görünümünde kayıt değiştirir
+  const lastPageReached = totalPages ? page >= totalPages : rowCount < pageSize
+  const nav =
+    view === 'form'
+      ? {
+          first: { title: 'İlk kayıt', disabled: formAt <= 0, run: () => setFormIndex(0) },
+          prev: { title: 'Önceki kayıt', disabled: formAt <= 0, run: () => setFormIndex(formAt - 1) },
+          next: { title: 'Sonraki kayıt', disabled: formAt >= recordCount - 1, run: () => setFormIndex(formAt + 1) },
+          last: { title: 'Son kayıt', disabled: formAt >= recordCount - 1, run: () => setFormIndex(recordCount - 1) },
+        }
+      : {
+          first: { title: 'İlk sayfa', disabled: page <= 1, run: () => guard(() => setPage(1)) },
+          prev: { title: 'Önceki sayfa', disabled: page <= 1, run: () => guard(() => setPage(page - 1)) },
+          next: { title: 'Sonraki sayfa', disabled: lastPageReached, run: () => guard(() => setPage(page + 1)) },
+          last: { title: 'Son sayfa', disabled: !totalPages || page >= totalPages, run: () => totalPages && guard(() => setPage(totalPages)) },
+        }
+
+  const recordText = !currentRecord
+    ? `${rowCount.toLocaleString('tr-TR')} kayıt (sayfa ${loaded?.page ?? page})`
+    : currentRecord.isInsert
+    ? `Yeni satır ${currentRecord.row + 1}`
+    : `Kayıt ${currentRecord.row + 1} / ${rowCount} (sayfa ${loaded?.page ?? page})`
+
+  const formRecord =
+    view !== 'form' || !data || !currentRecord
+      ? null
+      : currentRecord.isInsert
+      ? pendingInserts[currentRecord.row] ?? {}
+      : {
+          ...Object.fromEntries(data.columns.map((c, i) => [c.name, data.rows[currentRecord.row]?.[i] ?? null])),
+          ...pendingUpdates[currentRecord.row],
+        }
+
   return (
     <div ref={rootRef} className="flex flex-col w-full h-full overflow-hidden" style={{ background: 'var(--bg-surface)' }}>
       {/* Table Top Header */}
@@ -512,20 +644,6 @@ export function TableTabView({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {subTab === 'data' && editable && (
-            <button
-              type="button"
-              onClick={addNewRow}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold border transition-colors hover:brightness-110 shrink-0"
-              style={{
-                background: 'var(--ok-soft)',
-                borderColor: 'rgba(16,185,129,0.32)',
-                color: 'var(--ok)',
-              }}
-            >
-              <Plus size={13} /> Satır Ekle
-            </button>
-          )}
           <div className="relative">
             <button
               type="button"
@@ -547,7 +665,7 @@ export function TableTabView({
                 <button type="button" onClick={() => { setShowExport(false); setShowExcel(true) }} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">Excel'e aktar (.xlsx)…</button>
                 <button type="button" onClick={() => handleExport('csv')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">CSV olarak kaydet</button>
                 <button type="button" onClick={() => handleExport('json')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">JSON olarak kaydet</button>
-                <button type="button" onClick={() => handleExport('sql')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">INSERT SQL kaydet</button>
+                <button type="button" hidden={connection.engine === 'mongodb'} onClick={() => handleExport('sql')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">INSERT SQL kaydet</button>
               </div>
             )}
           </div>
@@ -658,6 +776,27 @@ export function TableTabView({
 
           {/* Main Grid */}
           <div className="flex-1 overflow-hidden relative">
+            {view === 'form' && data?.ok && (
+              <div className="absolute inset-0 z-10" style={{ background: 'var(--bg-surface)' }}>
+                <RecordForm
+                  columns={data.columns}
+                  meta={structure?.columns}
+                  record={formRecord}
+                  recordKey={`${loaded?.time}:${currentRecord?.isInsert}:${currentRecord?.row}`}
+                  changed={(name) =>
+                    Boolean(currentRecord && name in ((currentRecord.isInsert ? pendingInserts : pendingUpdates)[currentRecord.row] ?? {}))
+                  }
+                  readOnly={!editable}
+                  deleted={Boolean(currentRecord && !currentRecord.isInsert && pendingDeletes.has(currentRecord.row))}
+                  onChange={(name, value) => {
+                    if (!currentRecord) return
+                    if (currentRecord.isInsert)
+                      setPendingInserts((prev) => prev.map((r, i) => (i === currentRecord.row ? { ...r, [name]: value } : r)))
+                    else handleEditCell(currentRecord.row, name, value)
+                  }}
+                />
+              </div>
+            )}
             {loading && !data ? (
               <div className="flex items-center justify-center h-full gap-2" style={{ color: 'var(--text-muted)' }}>
                 <Loader2 size={18} className="animate-spin" /> Veriler yükleniyor…
@@ -672,136 +811,87 @@ export function TableTabView({
                 </div>
               </div>
             ) : data ? (
-              <DataGrid
-                columns={data.columns}
-                rows={data.rows}
-                tableColumnsMeta={structure?.columns}
-                engine={connection.engine}
-                schema={schema}
-                table={table}
-                editable={editable}
-                orderBy={orderBy}
-                orderDir={orderDir}
-                onSort={handleSort}
-                pendingUpdates={pendingUpdates}
-                pendingDeletes={pendingDeletes}
-                pendingInserts={pendingInserts}
-                onEditCell={handleEditCell}
-                onEditInsertCell={(iIdx, colName, val) =>
-                  setPendingInserts((prev) =>
-                    prev.map((row, i) => (i === iIdx ? { ...row, [colName]: val } : row))
-                  )
-                }
-                onAppendRows={(added) => setPendingInserts((prev) => [...prev, ...added])}
-                onRevertCell={handleRevertCell}
-                onRevertInsertCell={handleRevertInsertCell}
-                onSelectedRowChange={setSelectedRow}
-                focusNewRowTrigger={focusNewRowTrigger}
-                onToggleDeleteRow={(rIdx) =>
-                  setPendingDeletes((prev) => {
-                    const next = new Set(prev)
-                    if (next.has(rIdx)) next.delete(rIdx)
-                    else next.add(rIdx)
-                    return next
-                  })
-                }
-                onDeleteInsertRow={(iIdx) =>
-                  setPendingInserts((prev) => prev.filter((_, i) => i !== iIdx))
-                }
-                searchQuery={quickSearch}
-                rowOffset={(page - 1) * pageSize}
-                onCopyToast={(m) => onToast('success', m)}
-              />
+              <div className={view === 'form' ? 'h-full invisible' : 'h-full'}>
+                <DataGrid
+                  columns={data.columns}
+                  rows={data.rows}
+                  tableColumnsMeta={structure?.columns}
+                  engine={connection.engine}
+                  schema={schema}
+                  table={table}
+                  editable={editable}
+                  orderBy={orderBy}
+                  orderDir={orderDir}
+                  onSort={handleSort}
+                  pendingUpdates={pendingUpdates}
+                  pendingDeletes={pendingDeletes}
+                  pendingInserts={pendingInserts}
+                  onEditCell={handleEditCell}
+                  onEditInsertCell={(iIdx, colName, val) =>
+                    setPendingInserts((prev) =>
+                      prev.map((row, i) => (i === iIdx ? { ...row, [colName]: val } : row))
+                    )
+                  }
+                  onAppendRows={(added) => setPendingInserts((prev) => [...prev, ...added])}
+                  onRevertCell={handleRevertCell}
+                  onRevertInsertCell={handleRevertInsertCell}
+                  onSelectedRowChange={setSelectedRow}
+                  focusNewRowTrigger={focusNewRowTrigger}
+                  onToggleDeleteRow={(rIdx) =>
+                    setPendingDeletes((prev) => {
+                      const next = new Set(prev)
+                      if (next.has(rIdx)) next.delete(rIdx)
+                      else next.add(rIdx)
+                      return next
+                    })
+                  }
+                  onDeleteInsertRow={(iIdx) =>
+                    setPendingInserts((prev) => prev.filter((_, i) => i !== iIdx))
+                  }
+                  searchQuery={quickSearch}
+                  rowOffset={(page - 1) * pageSize}
+                  onCopyToast={(m) => onToast('success', m)}
+                />
+              </div>
             ) : null}
             {loading && data && <div className="absolute top-0 left-0 right-0 h-[2px] loading-bar" />}
           </div>
 
-          {/* Pagination + Navicat-style Record Toolbar Footer */}
-          <div
-            className="flex items-center justify-between gap-2 px-3 py-1.5 border-t shrink-0 text-[11.5px] tabular-nums"
-            style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              {editable && (
-                <div className="flex items-center gap-1 pr-2 mr-1 border-r shrink-0" style={{ borderColor: 'var(--border)' }}>
-                  <button
-                    type="button"
-                    onClick={addNewRow}
-                    title="Yeni Satır Ekle"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors hover:brightness-110"
-                    style={{ background: 'var(--ok-soft)', color: 'var(--ok)' }}
-                  >
-                    <Plus size={12} /> Satır Ekle
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!selectedRow}
-                    onClick={() => {
-                      if (!selectedRow) return
-                      if (selectedRow.isInsert) {
-                        setPendingInserts((prev) => prev.filter((_, i) => i !== selectedRow.row))
-                      } else {
-                        setPendingDeletes((prev) => {
-                          const next = new Set(prev)
-                          if (next.has(selectedRow.row)) next.delete(selectedRow.row)
-                          else next.add(selectedRow.row)
-                          return next
-                        })
-                      }
-                    }}
-                    title="Seçili Satırı Sil"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium hover:bg-[var(--err-soft)] disabled:opacity-35 transition-colors"
-                    style={{ color: 'var(--err)' }}
-                  >
-                    <Trash2 size={11.5} /> Sil
-                  </button>
-                  {changeCount > 0 && (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => handleSaveChanges(false)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-white"
-                      style={{ background: 'var(--ok)' }}
-                    >
-                      <Save size={11} /> Kaydet ({changeCount})
-                    </button>
-                  )}
-                </div>
-              )}
-              <span className="truncate">
-                {data?.rowCount ? `${((page - 1) * pageSize + 1).toLocaleString('tr-TR')}–${((page - 1) * pageSize + data.rowCount).toLocaleString('tr-TR')}` : '0'}
-                {data?.totalCount != null ? ` / ${data.totalCount.toLocaleString('tr-TR')} satır` : ' satır'}
-              </span>
-              {data && <span className="shrink-0 hidden sm:inline">{data.elapsedMs} ms</span>}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <select
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value))
-                  setPage(1)
-                }}
-                className="px-2 py-0.5 rounded-md outline-none border text-[11px]"
-                style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-              >
-                <option value={100}>100 / sayfa</option>
-                <option value={250}>250 / sayfa</option>
-                <option value={500}>500 / sayfa</option>
-                <option value={1000}>1000 / sayfa</option>
-              </select>
-
-              <div className="flex items-center gap-0.5">
-                <PageBtn disabled={page <= 1} onClick={() => setPage(1)}><ChevronsLeft size={13} /></PageBtn>
-                <PageBtn disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft size={13} /></PageBtn>
-                <span className="px-2 text-[11.5px]" style={{ color: 'var(--text)' }}>
-                  {page}{totalPages ? ` / ${totalPages}` : ''}
-                </span>
-                <PageBtn disabled={totalPages ? page >= totalPages : (data?.rowCount ?? 0) < pageSize} onClick={() => setPage((p) => p + 1)}><ChevronRight size={13} /></PageBtn>
-                <PageBtn disabled={!totalPages || page >= totalPages} onClick={() => totalPages && setPage(totalPages)}><ChevronsRight size={13} /></PageBtn>
-              </div>
-            </div>
-          </div>
+          <RecordBar
+            editable={editable}
+            loading={loading}
+            dirty={changeCount > 0}
+            canDelete={currentRecord !== null}
+            onAdd={addRecord}
+            onDelete={deleteRecord}
+            onSave={() => {
+              ;(document.activeElement as HTMLElement | null)?.blur()
+              setTimeout(() => saveRef.current(), 0)
+            }}
+            onDiscard={() => {
+              ;(document.activeElement as HTMLElement | null)?.blur()
+              setTimeout(discardChanges, 0)
+            }}
+            onRefresh={() => guard(() => void loadData())}
+            onStop={stopLoading}
+            {...nav}
+            page={page}
+            totalPages={totalPages}
+            onPage={(n) => guard(() => setPage(n))}
+            pageSize={pageSize}
+            onPageSize={(n) =>
+              guard(() => {
+                setPageSize(n)
+                setPage(1)
+              })
+            }
+            view={view}
+            onView={switchView}
+            sql={loaded?.sql ?? ''}
+            recordText={recordText}
+            countText={data?.totalCount != null ? `Toplam ${data.totalCount.toLocaleString('tr-TR')} satır` : ''}
+            refreshedText={loaded ? `Son yenileme ${loaded.time} (${data?.elapsedMs ?? 0} ms)` : ''}
+          />
         </>
       )}
 
@@ -876,7 +966,7 @@ export function TableTabView({
                 connection={connection}
                 database={database}
                 structure={structure}
-                editable={objectKind === 'table'}
+                editable={objectKind === 'table' && fullTools(connection.engine)}
                 onChanged={loadStructure}
                 onToast={onToast}
               />
@@ -911,6 +1001,30 @@ export function TableTabView({
           </div>
           <div className="flex-1 overflow-hidden">
             <SqlEditor value={structure?.ddl ?? '-- DDL yükleniyor...'} engine={connection.engine} theme={theme} readOnly />
+          </div>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade" style={{ background: 'rgba(3,6,12,0.72)' }} onClick={() => setConfirmAction(null)}>
+          <div className="w-full max-w-[380px] rounded-2xl p-4 animate-pop" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="font-semibold text-[14px] mb-1">Emin misin?</div>
+            <div className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>{changeCount} kaydedilmemiş değişiklik silinecek.</div>
+            <div className="flex justify-end gap-2 mt-4">
+              <button type="button" onClick={() => setConfirmAction(null)} className="px-3.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">Vazgeç</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmAction(null)
+                  discardChanges()
+                  confirmAction.run()
+                }}
+                className="px-4 py-1.5 rounded-lg text-[12px] font-semibold text-white"
+                style={{ background: 'var(--err)' }}
+              >
+                Devam et
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -958,20 +1072,6 @@ function TabPill({ active, onClick, icon, label }: { active: boolean; onClick: (
       style={{ background: active ? 'var(--bg-active)' : 'transparent', color: active ? 'var(--accent)' : 'var(--text-secondary)' }}
     >
       {icon} {label}
-    </button>
-  )
-}
-
-function PageBtn({ disabled, onClick, children }: { disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className="p-1 rounded-md hover:bg-[var(--bg-hover)] disabled:opacity-30 transition-colors"
-      style={{ color: 'var(--text-secondary)' }}
-    >
-      {children}
     </button>
   )
 }

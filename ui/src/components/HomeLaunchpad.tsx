@@ -50,7 +50,7 @@ export function HomeLaunchpad({
                   db<span style={{ color: 'var(--accent)' }}>Z</span>
                 </h1>
                 <p className="text-[12.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  PostgreSQL, SQL Server, MySQL / MariaDB, Redis ve SQLite için ultra-hızlı yerel veritabanı istemcisi
+                  PostgreSQL, SQL Server, MySQL / MariaDB, Oracle, MongoDB, Redis ve SQLite için ultra-hızlı yerel veritabanı istemcisi
                 </p>
               </div>
             </div>

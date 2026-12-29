@@ -18,7 +18,7 @@ import {
 import { CellValue, ColumnInfo, DbEngine, ResultColumn } from '../types/db'
 import { quoteIdent, tryFormatJson } from '../lib/utils'
 import { toInList } from '../lib/sqlList'
-import { normalizeNumber } from '../lib/values'
+import { coerceDraft, normalizeNumber } from '../lib/values'
 import { readClipboard, rememberCopy } from '../lib/gridClipboard'
 
 interface DataGridProps {
@@ -136,7 +136,9 @@ export function DataGrid({
         if (col.isJson) return 240
         let longest = 4 // NULL
         for (let r = 0; r < Math.min(rows.length, 100); r++) longest = Math.max(longest, String(rows[r][i] ?? '').length)
-        return Math.round(Math.max(90, Math.min(320, Math.max(col.name.length * 7.6 + 50, longest * 7.4 + 26))))
+        // plan metni uzun olur, kesilmesin
+        const max = col.name === 'Plan' || col.name === 'QUERY PLAN' ? 900 : 320
+        return Math.round(Math.max(90, Math.min(max, Math.max(col.name.length * 7.6 + 50, longest * 7.4 + 26))))
       }),
     [columns, rows]
   )
@@ -236,26 +238,6 @@ export function DataGrid({
       return { value: upd[colName], modified: true }
     }
     return { value: rows[rowIdx]?.[colIdx] ?? null, modified: false }
-  }
-
-  const coerceDraft = (col: ResultColumn, draft: string, isNull: boolean): CellValue => {
-    if (isNull) return null
-    // boş bırakılan sayı / tarih / mantıksal alan NULL'dır ('' SQL'de hata veya 1900-01-01 olur)
-    if (draft.trim() === '' && (col.isNumeric || col.isDate || col.isBoolean)) return null
-    if (col.isNumeric) draft = normalizeNumber(draft)
-    if (col.isBoolean) {
-      const l = draft.trim().toLowerCase()
-      return l === 'true' || l === '1' || l === 't' || l === 'yes'
-    }
-    if (
-      col.isNumeric &&
-      draft.trim() !== '' &&
-      !isNaN(Number(draft)) &&
-      Math.abs(Number(draft)) < 9007199254740991
-    ) {
-      return Number(draft)
-    }
-    return draft
   }
 
   const beginEdit = (rowIdx: number, colIdx: number, isInsert: boolean) => {

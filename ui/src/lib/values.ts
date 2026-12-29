@@ -1,4 +1,4 @@
-import { CellValue, ColumnInfo, QueryResult } from '../types/db'
+import { CellValue, ColumnInfo, QueryResult, ResultColumn } from '../types/db'
 
 // Masaüstü tarafı decimal / money değerlerini sistem diline göre ("3,14") metin olarak gönderir;
 // SQL ise nokta bekler. Gelen sonuçlar ve elle girilen sayılar tek biçime çevrilir.
@@ -48,4 +48,20 @@ export function valueProblem(col: ColumnInfo, v: CellValue): string | null {
     return `metin ${s.length} karakter, sütun en fazla ${length[1]} alıyor`
   }
   return null
+}
+
+// Hücreye yazılan metni kaydedilecek değere çevirir (tablo ve form görünümü ortak)
+export function coerceDraft(col: ResultColumn, draft: string, isNull: boolean): CellValue {
+  if (isNull) return null
+  // boş bırakılan sayı / tarih / mantıksal alan NULL'dır ('' SQL'de hata veya 1900-01-01 olur)
+  if (draft.trim() === '' && (col.isNumeric || col.isDate || col.isBoolean)) return null
+  if (col.isNumeric) draft = normalizeNumber(draft)
+  if (col.isBoolean) {
+    const l = draft.trim().toLowerCase()
+    return l === 'true' || l === '1' || l === 't' || l === 'yes'
+  }
+  if (col.isNumeric && draft.trim() !== '' && !isNaN(Number(draft)) && Math.abs(Number(draft)) < 9007199254740991) {
+    return Number(draft)
+  }
+  return draft
 }

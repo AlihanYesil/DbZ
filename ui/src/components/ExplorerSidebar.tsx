@@ -35,7 +35,7 @@ import {
   FileOutput,
   Eraser,
   Download,
-  X,
+  X, Bug
 } from 'lucide-react'
 import {
   ConnectionProfile,
@@ -45,7 +45,7 @@ import {
   SchemaInfo,
 } from '../types/db'
 import { rpc } from '../lib/rpc'
-import { buildSelectSql, formatNumber } from '../lib/utils'
+import { fullTools, buildSelectSql, formatNumber } from '../lib/utils'
 import { EngineBadge } from './EngineBadge'
 import { dbQuery } from '../lib/dbQuery'
 import { quoteIdent } from '../lib/utils'
@@ -93,6 +93,7 @@ interface ExplorerSidebarProps {
   onOpenTable: (conn: ConnectionProfile, db: string, obj: DbObjectInfo, subTab?: 'data' | 'structure' | 'ddl') => void
   onOpenQuery: (conn: ConnectionProfile, db: string, sql?: string, title?: string) => void
   onOpenDiagram: (conn: ConnectionProfile, db: string, schema: string) => void
+  onDebug: (conn: ConnectionProfile, db: string, schema: string, name: string) => void
   /** Araç çubuğu butonları son tıklanan veritabanı / şemaya göre çalışır */
   onSelectSchema: (conn: ConnectionProfile, db: string, schema?: string) => void
   onOpenObjects: (conn: ConnectionProfile, db: string, schema: string, kind: 'table' | 'view') => void
@@ -122,6 +123,7 @@ export function ExplorerSidebar({
   onOpenTable,
   onOpenQuery,
   onOpenDiagram,
+  onDebug,
   onOpenObjects,
   onSelectSchema,
   onToast,
@@ -201,7 +203,7 @@ export function ExplorerSidebar({
     try {
       const schemas = await rpc<SchemaInfo[]>('schema.schemas', { connectionId: conn.id, database: dbName })
       setSchemasMap((prev) => ({ ...prev, [key]: schemas }))
-      if (conn.engine === 'mysql' || conn.engine === 'sqlite') await loadObjects(conn, dbName, dbName)
+      if (conn.engine === 'mysql' || conn.engine === 'sqlite' || conn.engine === 'mongodb') await loadObjects(conn, dbName, dbName)
     } catch (e) {
       onToast('error', `${dbName} şemaları okunamadı`, (e as Error).message)
     } finally {
@@ -280,9 +282,17 @@ export function ExplorerSidebar({
   const databaseMenu = (conn: ConnectionProfile, database: string): MenuEntry[] => {
     const server = canCreateDb(conn)
     const editable = server && !isSystemDatabase(conn.engine, database)
-    const flat = conn.engine === 'mysql' || conn.engine === 'sqlite'
+    const flat = conn.engine === 'mysql' || conn.engine === 'sqlite' || conn.engine === 'mongodb'
     const opened = expanded.has(`db:${conn.id}:${database}`)
     const target = { conn, database }
+    if (!fullTools(conn.engine))
+      return [
+        { label: 'Yeni Sorgu', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database) },
+        ...(opened
+          ? [{ label: 'Veritabanını Kapat', icon: <X size={13} />, onClick: () => { closeDatabase(conn, database); onDatabaseClosed(conn, database) } }]
+          : []),
+        { label: 'Yenile', icon: <RefreshCw size={13} />, onClick: () => void loadSchemas(conn, database) },
+      ]
     return [
       opened
         ? {
@@ -350,6 +360,24 @@ export function ExplorerSidebar({
   const tableMenu = (conn: ConnectionProfile, database: string, o: DbObjectInfo): MenuEntry[] => {
     const table: TableRef = { conn, database, schema: o.schema, name: o.name }
     const sqlite = conn.engine === 'sqlite'
+    if (!fullTools(conn.engine))
+      return [
+        { label: conn.engine === 'mongodb' ? 'Koleksiyonu Aç' : 'Tabloyu Aç', icon: <Table2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
+        { label: 'Yapıyı Gör (Columns / Index)', icon: <Layers size={13} />, onClick: () => onOpenTable(conn, database, o, 'structure') },
+        { label: conn.engine === 'mongodb' ? 'İndeks Betiği' : 'DDL Göster', icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
+        { label: 'Sorgu aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
+        'separator',
+        { label: "Excel'e Aktar…", icon: <FileOutput size={13} />, onClick: () => run(openExcel(table)) },
+        {
+          label: 'Adı Kopyala',
+          icon: <Copy size={13} />,
+          onClick: () => {
+            void navigator.clipboard?.writeText(conn.engine === 'mongodb' ? o.name : `${o.schema}.${o.name}`)
+            onToast('success', 'Ad kopyalandı')
+          },
+        },
+        { label: 'Yenile', icon: <RefreshCw size={13} />, onClick: () => void loadObjects(conn, database, o.schema) },
+      ]
     return [
       { label: 'Tabloyu Aç', icon: <Table2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
       { label: 'Tabloyu Tasarla…', icon: <PencilRuler size={13} />, onClick: () => setDialog({ kind: 'design', table, isNew: false }) },
@@ -407,6 +435,7 @@ export function ExplorerSidebar({
   const connectionMenu = (conn: ConnectionProfile): MenuEntry[] => {
     const connected = connectedIds.has(conn.id)
     const sql = conn.engine !== 'redis'
+    const scripts = fullTools(conn.engine)
     return [
       connected
         ? { label: 'Bağlantıyı Kapat', icon: <Unplug size={13} />, onClick: () => disconnect(conn) }
@@ -425,8 +454,8 @@ export function ExplorerSidebar({
       { label: 'Bağlantıyı Sil', icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'delete', conn }) },
       'separator',
       ...(canCreateDb(conn) ? [{ label: 'Yeni Veritabanı…', icon: <DatabaseZap size={13} />, onClick: () => setDialog({ kind: 'newDb', conn }) }] : []),
-      { label: sql ? 'Yeni SQL Sorgusu' : 'Anahtarları Aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, conn.database) },
-      ...(sql ? [{ label: 'SQL Dosyası Çalıştır…', icon: <FileInput size={13} />, onClick: () => run(openSqlFile(conn)) }] : []),
+      { label: !sql ? 'Anahtarları Aç' : conn.engine === 'mongodb' ? 'Yeni Sorgu' : 'Yeni SQL Sorgusu', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, conn.database) },
+      ...(scripts ? [{ label: 'SQL Dosyası Çalıştır…', icon: <FileInput size={13} />, onClick: () => run(openSqlFile(conn)) }] : []),
       'separator',
       {
         label: conn.starred ? 'Yıldızı Kaldır' : 'Yıldız Ekle',
@@ -647,7 +676,7 @@ export function ExplorerSidebar({
                             <div className="ml-3 pl-2 border-l space-y-0.5 mt-0.5" style={{ borderColor: 'var(--border)' }}>
                               {schemas.map((s) => {
                                 const sKey = `schema:${conn.id}:${db.name}:${s.name}`
-                                const flat = conn.engine === 'mysql' || conn.engine === 'sqlite'
+                                const flat = conn.engine === 'mysql' || conn.engine === 'sqlite' || conn.engine === 'mongodb'
                                 const isSOpen = flat || expanded.has(sKey)
                                 const isSLoading = loadingKeys.has(sKey)
                                 const rawObjs = objectsMap[sKey] ?? []
@@ -798,7 +827,9 @@ export function ExplorerSidebar({
                                                 icon={<FileCode2 size={11.5} style={{ color: 'var(--warn)' }} />}
                                                 onClick={() => {
                                                   const callSql =
-                                                    conn.engine === 'mssql'
+                                                    conn.engine === 'oracle'
+                                                      ? `BEGIN\n  "${o.schema}"."${o.name}"();\nEND;`
+                                                      : conn.engine === 'mssql'
                                                       ? `EXEC [${o.schema}].[${o.name}];`
                                                       : conn.engine === 'mysql'
                                                       ? `CALL \`${o.name}\`();`
@@ -808,7 +839,9 @@ export function ExplorerSidebar({
                                                 onContextMenu={(e) => {
                                                   e.preventDefault()
                                                   const callSql =
-                                                    conn.engine === 'mssql'
+                                                    conn.engine === 'oracle'
+                                                      ? `BEGIN\n  "${o.schema}"."${o.name}"();\nEND;`
+                                                      : conn.engine === 'mssql'
                                                       ? `EXEC [${o.schema}].[${o.name}];`
                                                       : conn.engine === 'mysql'
                                                       ? `CALL \`${o.name}\`();`
@@ -818,6 +851,7 @@ export function ExplorerSidebar({
                                                     y: e.clientY,
                                                     items: [
                                                       { label: 'Çalıştırma Sorgusu Aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, db.name, callSql, o.name) },
+                                                      ...((conn.engine === 'postgres' || conn.engine === 'oracle') ? [{ label: 'Adım Adım Hata Ayıkla…', icon: <Bug size={13} />, onClick: () => onDebug(conn, db.name, o.schema, o.name) }] : []),
                                                       {
                                                         label: 'Adını kopyala',
                                                         icon: <Copy size={13} />,
@@ -850,7 +884,9 @@ export function ExplorerSidebar({
                                                 icon={<FunctionSquare size={11.5} style={{ color: 'var(--ok)' }} />}
                                                 onClick={() => {
                                                   const fnSql =
-                                                    conn.engine === 'mssql'
+                                                    conn.engine === 'oracle'
+                                                      ? `SELECT "${o.schema}"."${o.name}"() FROM dual;`
+                                                      : conn.engine === 'mssql'
                                                       ? `SELECT [${o.schema}].[${o.name}]();`
                                                       : conn.engine === 'mysql'
                                                       ? `SELECT \`${o.name}\`();`
@@ -863,6 +899,7 @@ export function ExplorerSidebar({
                                                     x: e.clientX,
                                                     y: e.clientY,
                                                     items: [
+                                                      ...((conn.engine === 'postgres' || conn.engine === 'oracle') ? [{ label: 'Adım Adım Hata Ayıkla…', icon: <Bug size={13} />, onClick: () => onDebug(conn, db.name, o.schema, o.name) }] : []),
                                                       {
                                                         label: 'Adını kopyala',
                                                         icon: <Copy size={13} />,

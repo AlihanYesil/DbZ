@@ -124,6 +124,50 @@ function formatLikeLiteral(pattern: string, engine: DbEngine, col?: FilterColumn
   return sqlString(pattern, engine, (col?.dataType ?? '').toLowerCase().startsWith('n'))
 }
 
+// MongoDB: aynı kurallar JSON filtresine çevrilir (AND, OR'dan önce bağlanır)
+function buildMongoFilter(rules: FilterRule[], columns: FilterColumnMeta[]): string {
+  const groups: object[][] = [[]]
+  for (const r of rules) {
+    if (!NO_VALUE_OPS.has(r.op) && r.value.trim() === '') continue
+    if (r.op === 'between' && r.value2.trim() === '') continue
+    const type = columns.find((c) => c.name === r.column)?.dataType ?? ''
+    const value = (text: string): unknown => {
+      const t = text.trim()
+      if (type === 'objectId') return { $oid: t }
+      if (type === 'date') return { $date: new Date(t).toISOString() }
+      if (type === 'bool') return /^(true|1)$/i.test(t)
+      if (type !== 'string' && /^-?\d+([.,]\d+)?$/.test(t)) return Number(t.replace(',', '.'))
+      return t
+    }
+    const escaped = r.value.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const like = (pattern: string) => ({ $regex: pattern, $options: 'i' })
+    const list = () => parseList(r.value).map((v) => value(v.text))
+    const test: Record<FilterOperator, () => unknown> = {
+      '=': () => value(r.value),
+      '!=': () => ({ $ne: value(r.value) }),
+      '<': () => ({ $lt: value(r.value) }),
+      '<=': () => ({ $lte: value(r.value) }),
+      '>': () => ({ $gt: value(r.value) }),
+      '>=': () => ({ $gte: value(r.value) }),
+      contains: () => like(escaped),
+      not_contains: () => ({ $not: like(escaped) }),
+      starts_with: () => like(`^${escaped}`),
+      ends_with: () => like(`${escaped}$`),
+      between: () => ({ $gte: value(r.value), $lte: value(r.value2) }),
+      in: () => ({ $in: list() }),
+      not_in: () => ({ $nin: list() }),
+      is_null: () => null,
+      is_not_null: () => ({ $ne: null }),
+      is_empty: () => '',
+      is_not_empty: () => ({ $ne: '' }),
+    }
+    if (r.logic === 'OR' && groups[groups.length - 1].length > 0) groups.push([])
+    groups[groups.length - 1].push({ [r.column]: test[r.op]() })
+  }
+  const parts = groups.filter((g) => g.length > 0).map((g) => (g.length === 1 ? g[0] : { $and: g }))
+  return parts.length === 0 ? '' : JSON.stringify(parts.length === 1 ? parts[0] : { $or: parts })
+}
+
 export function buildWhereFromRules(
   rules: FilterRule[],
   columns: FilterColumnMeta[],
@@ -131,6 +175,7 @@ export function buildWhereFromRules(
 ): string {
   const active = rules.filter((r) => r.enabled && r.column)
   if (active.length === 0) return ''
+  if (engine === 'mongodb') return buildMongoFilter(active, columns)
 
   const parts: string[] = []
   const likeKw = engine === 'postgres' ? 'ILIKE' : 'LIKE'
@@ -363,7 +408,7 @@ export function FilterSortPanel({
               title="Görsel Filtre / Ham SQL WHERE geçişi"
             >
               <Code2 size={12} />
-              {rawMode ? 'Görsel Oluşturucu' : 'Ham WHERE'}
+              {rawMode ? 'Görsel Oluşturucu' : engine === 'mongodb' ? 'Ham filtre (JSON)' : 'Ham WHERE'}
             </button>
           )}
           {(filters.length > 0 || sorts.length > 0 || rawFilter.trim() !== '') && (

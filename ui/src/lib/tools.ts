@@ -50,6 +50,11 @@ export type RoutineKind = 'function' | 'procedure' | 'trigger' | 'view'
 
 export function template(engine: DbEngine, kind: RoutineKind, schema: string): string {
   const s = quoteIdent(schema, engine)
+  if (engine === 'oracle') {
+    if (kind === 'view') return `CREATE OR REPLACE VIEW ${s}."YENI_VIEW" AS\nSELECT 1 AS deger FROM dual;`
+    if (kind === 'procedure') return `CREATE OR REPLACE PROCEDURE ${s}."YENI_PROSEDUR"(p_id IN NUMBER) AS\nBEGIN\n  DBMS_OUTPUT.PUT_LINE('id: ' || p_id);\nEND;\n/`
+    return `CREATE OR REPLACE FUNCTION ${s}."YENI_FONKSIYON"(x IN NUMBER) RETURN NUMBER AS\nBEGIN\n  RETURN x * 2;\nEND;\n/`
+  }
   if (kind === 'view') return `CREATE VIEW ${s}.${quoteIdent('yeni_view', engine)} AS\nSELECT 1 AS deger;`
   if (engine === 'mssql') {
     if (kind === 'procedure') return `CREATE OR ALTER PROCEDURE ${s}.[yeni_prosedur]\n  @id int\nAS\nBEGIN\n  SET NOCOUNT ON;\n  SELECT @id AS id;\nEND;`

@@ -15,6 +15,9 @@ public sealed class RpcRouter
     private readonly MySqlProvider _mysql = new();
     private readonly RedisProvider _redis = new();
     private readonly SqliteProvider _sqlite = new();
+    private readonly OracleProvider _oracle = new();
+    private readonly MongoProvider _mongo = new();
+    private readonly DebugService _debug = new();
     private readonly Func<Task<string?>> _pickFileAsync;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _inflight = new();
     private readonly Action<bool> _onThemeChanged;
@@ -38,6 +41,8 @@ public sealed class RpcRouter
         "mssql" => _mssql,
         "mysql" => _mysql,
         "sqlite" => _sqlite,
+        "oracle" => _oracle,
+        "mongodb" => _mongo,
         _ => _pg,
     };
 
@@ -83,6 +88,29 @@ public sealed class RpcRouter
             case "file.pick":
                 return new { path = await _pickFileAsync() };
 
+            case "debug.prepare":
+            {
+                var profile = await RequireConnectionAsync(RequireString(p, "connectionId"));
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                return new { call = await _debug.PrepareCallAsync(profile, RequireString(p, "database"), RequireString(p, "schema"), RequireString(p, "name"), cts.Token) };
+            }
+
+            case "debug.start":
+            {
+                var profile = await RequireConnectionAsync(RequireString(p, "connectionId"));
+                return await _debug.StartAsync(RequireString(p, "debugId"), profile, RequireString(p, "database"), RequireString(p, "schema"), RequireString(p, "name"), RequireString(p, "call"));
+            }
+
+            case "debug.step":
+                return await _debug.StepAsync(RequireString(p, "debugId"), RequireString(p, "action"));
+
+            case "debug.breakpoint":
+                return await _debug.BreakpointAsync(RequireString(p, "debugId"), p.GetProperty("line").GetInt32(), p.GetProperty("on").GetBoolean());
+
+            case "debug.stop":
+                await _debug.StopAsync(RequireString(p, "debugId"));
+                return new { ok = true };
+
             case "connections.list":
                 return _store.GetPublicList();
 
@@ -102,6 +130,7 @@ public sealed class RpcRouter
                 _tunnels.Close(GetString(p, "id") ?? "");
                 Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
                 Npgsql.NpgsqlConnection.ClearAllPools();
+                Oracle.ManagedDataAccess.Client.OracleConnection.ClearAllPools();
                 await MySqlConnector.MySqlConnection.ClearAllPoolsAsync();
                 return new { ok = true };
 
@@ -236,6 +265,27 @@ public sealed class RpcRouter
                         Error = res.Error,
                     });
                     return res;
+                }
+                finally
+                {
+                    _inflight.TryRemove(reqId, out _);
+                }
+            }
+
+            case "query.plan":
+            {
+                var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
+                if (GetProvider(conn.Engine) is not SqlServerProvider mssql)
+                    throw new ArgumentException("Bu plan komutu yalnızca SQL Server içindir.");
+                var db = GetString(p, "database") ?? conn.Database;
+                var sql = RequireString(p, "sql");
+                var reqId = GetString(p, "requestId") ?? Guid.NewGuid().ToString("N");
+
+                using var cts = new CancellationTokenSource();
+                _inflight[reqId] = cts;
+                try
+                {
+                    return await mssql.ExplainAsync(conn, db, sql, reqId, cts.Token);
                 }
                 finally
                 {

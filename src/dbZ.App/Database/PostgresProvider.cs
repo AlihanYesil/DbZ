@@ -7,7 +7,7 @@ namespace dbZ.Database;
 
 public sealed class PostgresProvider : IDatabaseProvider
 {
-    private static string BuildConnectionString(ConnectionProfile p, string? databaseOverride = null)
+    internal static string BuildConnectionString(ConnectionProfile p, string? databaseOverride = null)
     {
         var builder = new NpgsqlConnectionStringBuilder
         {
@@ -188,7 +188,7 @@ public sealed class PostgresProvider : IDatabaseProvider
 
         // Stats
         const string statsSql = """
-            SELECT c.relkind,
+            SELECT c.relkind::text,
                    CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint ELSE NULL END,
                    CASE WHEN c.relkind IN ('r','p','m') THEN pg_total_relation_size(c.oid) ELSE NULL END,
                    CASE WHEN c.relkind IN ('r','p','m') THEN pg_relation_size(c.oid) ELSE NULL END,

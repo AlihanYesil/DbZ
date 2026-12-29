@@ -35,6 +35,12 @@ export async function routineDefinition(
   } else if (engine === 'mysql') {
     rows = await dbQuery(connectionId, database, `SHOW CREATE ${kind === 'procedure' ? 'PROCEDURE' : 'FUNCTION'} ${full}`)
     column = 2
+  } else if (engine === 'oracle') {
+    const source = await dbQuery(connectionId, database, `SELECT text FROM all_source WHERE owner = ${lit(schema)} AND name = ${lit(name)} AND type IN ('FUNCTION', 'PROCEDURE') ORDER BY line`)
+    const body = source.map((r) => String(r[0] ?? '')).join('').trimEnd()
+    if (!body) throw new Error('Kod okunamadı (yetki yok olabilir)')
+    // all_source şema adını içermez
+    return `CREATE OR REPLACE ${body.replace(/^(FUNCTION|PROCEDURE)\s+(?:"[^"]+"|[\w$#]+)/i, (_, type) => `${type} ${full}`)}\n/`
   } else {
     // aynı adlı birden çok imza olabilir
     rows = await dbQuery(

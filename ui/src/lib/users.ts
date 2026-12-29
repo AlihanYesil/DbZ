@@ -40,12 +40,12 @@ export async function listUsers(t: UserTarget): Promise<DbUser[]> {
   if (t.engine === 'mssql') {
     const rows = await q(
       t,
-      `SELECT sp.name, CASE sp.type WHEN 'S' THEN N'SQL login' WHEN 'U' THEN N'Windows kullanıcısı' ELSE N'Windows grubu' END,
+      `SELECT sp.name COLLATE DATABASE_DEFAULT, CASE sp.type WHEN 'S' THEN N'SQL login' WHEN 'U' THEN N'Windows kullanıcısı' ELSE N'Windows grubu' END,
          CAST(sp.is_disabled AS int), dp.name
        FROM sys.server_principals sp LEFT JOIN sys.database_principals dp ON dp.sid = sp.sid
        WHERE sp.type IN ('S','U','G') AND sp.name NOT LIKE '##%' AND sp.name NOT LIKE 'NT %'
        UNION ALL
-       SELECT dp.name, N'yalnızca bu veritabanında', 0, dp.name FROM sys.database_principals dp
+       SELECT dp.name COLLATE DATABASE_DEFAULT, N'yalnızca bu veritabanında', 0, dp.name FROM sys.database_principals dp
        WHERE dp.type IN ('S','U','G') AND dp.principal_id > 4 AND NOT EXISTS (SELECT 1 FROM sys.server_principals sp WHERE sp.sid = dp.sid)
        ORDER BY 1`
     )

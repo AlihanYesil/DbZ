@@ -26,7 +26,12 @@ export const ENGINES: Record<DbEngine, { label: string; short: string; port: num
   mysql: { label: 'MySQL / MariaDB', short: 'MY', port: 3306, database: '', user: 'root', color: '#2dd4bf', css: 'mysql' },
   redis: { label: 'Redis', short: 'RD', port: 6379, database: '0', user: '', color: '#fb7185', css: 'redis' },
   sqlite: { label: 'SQLite', short: 'SL', port: 0, database: 'main', user: '', color: '#94a3b8', css: 'sqlite' },
+  oracle: { label: 'Oracle', short: 'OR', port: 1521, database: 'FREEPDB1', user: 'system', color: '#f97316', css: 'oracle' },
+  mongodb: { label: 'MongoDB', short: 'MG', port: 27017, database: 'test', user: '', color: '#4ade80', css: 'mongo' },
 }
+
+/** Yönetim araçları (yedek, transfer, eşitleme, tablo tasarımı…) yalnızca bu motorlarda var. */
+export const fullTools = (engine: DbEngine) => engine !== 'redis' && engine !== 'oracle' && engine !== 'mongodb'
 
 /** Metin literali. MySQL'de ters eğik çizgi kaçış karakteridir. */
 export function sqlString(text: string, engine: DbEngine, unicode = false): string {
@@ -49,6 +54,8 @@ export function buildSelectSql(
 ): string {
   const full = `${quoteIdent(schema, engine)}.${quoteIdent(table, engine)}`
   if (engine === 'mssql') return `SELECT TOP (${limit}) *\nFROM ${full};`
+  if (engine === 'oracle') return `SELECT *\nFROM ${full}\nFETCH FIRST ${limit} ROWS ONLY;`
+  if (engine === 'mongodb') return `db.getCollection(${JSON.stringify(table)}).find({}).limit(${limit});`
   return `SELECT *\nFROM ${full}\nLIMIT ${limit};`
 }
 
@@ -95,9 +102,24 @@ export function toInsertSql(
     .join('\n')
 }
 
+/** Adresteki kullanıcı ve parolayı ayırır: parola ad ya da adres olarak düz metin saklanmasın. */
+export function splitMongoUri(uri: string): { host: string; username: string; password: string } {
+  const m = uri.match(/^(mongodb(?:\+srv)?:\/\/)([^/?]*)@(.*)$/i)
+  if (!m) return { host: uri, username: '', password: '' }
+  const [user, ...rest] = m[2].split(':')
+  return { host: m[1] + m[3], username: decodeURIComponent(user), password: decodeURIComponent(rest.join(':')) }
+}
+
 export function parseConnectionString(raw: string): Partial<ConnectionProfile> | null {
   const s = raw.trim()
   if (!s) return null
+
+  // MongoDB: adres olduğu gibi Host alanına yazılır (srv ve çoklu sunucu da çalışsın)
+  if (/^mongodb(\+srv)?:\/\//i.test(s)) {
+    const database = s.match(/^[^/]+\/\/[^/]+\/([^?]+)/)?.[1]
+    const { host, username, password } = splitMongoUri(s)
+    return { engine: 'mongodb', host, database: database ? decodeURIComponent(database) : 'test', username, password }
+  }
 
   // PostgreSQL URI: postgres://user:pass@host:port/db?sslmode=require
   if (/^postgres(ql)?:\/\//i.test(s)) {

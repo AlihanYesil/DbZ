@@ -11,7 +11,9 @@ export interface SqlStatementRange {
  * MSSQL bracket identifiers [...], line comments (--), block comments (/* * /),
  * and PostgreSQL dollar-quoted strings ($tag$...$tag$).
  */
-export function splitSqlStatements(sql: string): SqlStatementRange[] {
+const PLSQL = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(BEGIN|DECLARE|CREATE\s+(OR\s+REPLACE\s+)?((NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE|TYPE))\b/i
+
+export function splitSqlStatements(sql: string, engine?: string): SqlStatementRange[] {
   const statements: SqlStatementRange[] = []
   const len = sql.length
   let i = 0
@@ -41,6 +43,13 @@ export function splitSqlStatements(sql: string): SqlStatementRange[] {
   }
 
   while (i < len) {
+    if (engine === 'oracle' && /^\s*$/.test(sql.slice(stmtStart, i)) && PLSQL.test(sql.slice(i))) {
+      const end = /\n[ \t]*\/[ \t]*(?=\r?\n|$)/.exec(sql.slice(i))
+      const stop = end ? i + end.index : len
+      pushStatement(stop)
+      i = stmtStart = end ? stop + end[0].length : len
+      continue
+    }
     const ch = sql[i]
     const next = sql[i + 1]
 
@@ -143,9 +152,10 @@ export function splitSqlStatements(sql: string): SqlStatementRange[] {
 
 export function getStatementAtCursor(
   sql: string,
-  cursorOffset: number
+  cursorOffset: number,
+  engine?: string
 ): SqlStatementRange | null {
-  const stmts = splitSqlStatements(sql)
+  const stmts = splitSqlStatements(sql, engine)
   if (stmts.length === 0) return null
 
   // Exact hit inside statement range (allowing trailing semicolon position)

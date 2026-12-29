@@ -1,4 +1,5 @@
-import { Activity, Clock, GitCompare, Save, Search as SearchIcon } from 'lucide-react'
+import { fullTools } from './lib/utils'
+import { Activity, Clock, GitCompare, Save, Search as SearchIcon, Bug } from 'lucide-react'
 import { ToolKind, ToolModal } from './components/Tools'
 import { template } from './lib/tools'
 import React, { useCallback, useEffect, useState } from 'react'
@@ -55,6 +56,7 @@ import { HomeLaunchpad } from './components/HomeLaunchpad'
 import { TransferModal } from './components/TransferModal'
 import { RedisView } from './components/RedisView'
 import { ObjectsTabView } from './components/ObjectsTabView'
+import { DebugTabView } from './components/DebugTabView'
 import { Toolbar, ToolbarItem } from './components/Toolbar'
 import { routineDefinition } from './lib/dbQuery'
 import { UsersTabView } from './components/UsersTabView'
@@ -240,6 +242,13 @@ export function App() {
     [tabs]
   )
 
+  const openDebugTab = useCallback((conn: ConnectionProfile, db: string, schema: string, name: string) => {
+    const id = `dbg_${conn.id}_${db}_${schema}_${name}`
+    setTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'debug', title: `Ayıkla: ${name}`, connectionId: conn.id, database: db, schema, name }]))
+    setActiveTabId(id)
+    setActiveConnectionId(conn.id)
+  }, [])
+
   // Navicat gibi tek bir liste sekmesi: başka şemaya tıklayınca içeriği değişir
   const openObjectsTab = useCallback(
     (conn: ConnectionProfile, db: string, schema: string, objectKind: ObjectListKind) => {
@@ -399,7 +408,7 @@ export function App() {
     if (!db) return toast('info', 'Önce soldan bir veritabanı seçin')
     const schema =
       (context?.connectionId === conn.id && context.database === db ? context.schema : undefined) ??
-      (conn.engine === 'mssql' ? 'dbo' : conn.engine === 'postgres' ? 'public' : db)
+      (conn.engine === 'mssql' ? 'dbo' : conn.engine === 'postgres' ? 'public' : conn.engine === 'oracle' ? conn.username.toUpperCase() : db)
     run(conn, db, schema)
   }
 
@@ -443,6 +452,7 @@ export function App() {
         onClick: () =>
           withTarget((conn, database) => {
             if (conn.engine === 'sqlite') return toast('info', "SQLite'ta kullanıcı yoktur")
+            if (!fullTools(conn.engine)) return toast('info', 'Kullanıcı yönetimi bu veritabanında yok')
             openSingleTab({ id: 'users', kind: 'users', title: `Kullanıcılar: ${conn.name}`, connectionId: conn.id, database })
           }),
       },
@@ -455,7 +465,7 @@ export function App() {
         active: activeTab.kind === 'others',
         onClick: () =>
           withTarget((conn, database, schema) =>
-            openSingleTab({ id: 'others', kind: 'others', title: `Diğer: ${schema}`, connectionId: conn.id, database, schema })
+            !fullTools(conn.engine) ? toast('info', 'Bu ekran bu veritabanında yok') : openSingleTab({ id: 'others', kind: 'others', title: `Diğer: ${schema}`, connectionId: conn.id, database, schema })
           ),
       },
       {
@@ -475,7 +485,7 @@ export function App() {
     ],
     [
       { id: 'saved', label: 'Sorgu', icon: FileCode2, color: 'var(--warn)', title: 'Kayıtlı sorgular', onClick: () => setHistoryOpen('saved') },
-      { id: 'model', label: 'Model', icon: Network, color: 'var(--warn)', title: 'ER diyagramı', onClick: () => withTarget(openDiagramTab) },
+      { id: 'model', label: 'Model', icon: Network, color: 'var(--warn)', title: 'ER diyagramı', onClick: () => withTarget((c, db, schema) => (c.engine === 'mongodb' ? toast('info', "MongoDB'de ER diyagramı yok") : openDiagramTab(c, db, schema))) },
     ],
     [
       { id: 'sync', label: 'Eşitle', icon: GitCompare, color: 'var(--ok)', title: 'Yapı ve veri eşitleme', onClick: () => setTool('sync') },
@@ -640,6 +650,7 @@ export function App() {
                 onOpenTable={openTableTab}
                 onOpenQuery={openQueryTab}
                 onOpenDiagram={openDiagramTab}
+                onDebug={openDebugTab}
                 onOpenObjects={openObjectsTab}
                 onSelectSchema={(c, database, schema) => {
                   setContext({ connectionId: c.id, database, schema })
@@ -701,6 +712,8 @@ export function App() {
                     <Layers size={13} style={{ color: 'var(--accent)' }} />
                   ) : tab.kind === 'redis' ? (
                     <Terminal size={13} style={{ color: 'var(--redis)' }} />
+                  ) : tab.kind === 'debug' ? (
+                    <Bug size={13} style={{ color: 'var(--warn)' }} />
                   ) : tab.kind === 'diagram' ? (
                     <Network size={13} style={{ color: 'var(--pg)' }} />
                   ) : (
@@ -774,10 +787,19 @@ export function App() {
               const conn = connections.find((c) => c.id === tab.connectionId)
               if (!conn) return null
 
+              if (tab.kind === 'debug') {
+                return (
+                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                    <DebugTabView connection={conn} database={tab.database} schema={tab.schema} name={tab.name} hidden={hidden} />
+                  </div>
+                )
+              }
+
               if (tab.kind === 'objects') {
                 return (
                   <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <ObjectsTabView
+                      onDebug={(obj) => openDebugTab(conn, tab.database, obj.schema, obj.name)}
                       onNew={(kind) => openQueryTab(conn, tab.database, template(conn.engine, kind, tab.schema), { view: 'Yeni view', function: 'Yeni fonksiyon', procedure: 'Yeni prosedür' }[kind])}
                       version={objectsVersion}
                       onMenu={(obj, x, y) => setTableMenuRequest({ conn, database: tab.database, obj, x, y })}
@@ -898,7 +920,7 @@ export function App() {
       {/* Modals & Drawers */}
       {importOpen && (
         <ImportModal
-          connections={connections.filter((c) => c.engine !== 'redis')}
+          connections={connections.filter((c) => fullTools(c.engine))}
           preset={importOpen.preset}
           onClose={() => {
             setImportOpen(null)
@@ -923,7 +945,7 @@ export function App() {
 
       {transferOpen && (
         <TransferModal
-          connections={connections.filter((c) => c.engine !== 'redis' && c.engine !== 'sqlite')}
+          connections={connections.filter((c) => fullTools(c.engine) && c.engine !== 'sqlite')}
           onClose={() => {
             setTransferOpen(false)
             void refreshHistory()
