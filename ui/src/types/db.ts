@@ -52,9 +52,11 @@ export interface SchemaInfo {
 }
 
 export interface DbObjectInfo {
-  kind: 'table' | 'view' | 'matview' | 'procedure' | 'function'
+  kind: 'table' | 'view' | 'matview' | 'procedure' | 'function' | 'trigger' | 'package' | 'sequence'
   schema: string
   name: string
+  /** trigger'ın bağlı olduğu tablo */
+  table?: string
   estimatedRows?: number | null
   sizeBytes?: number | null
   comment?: string | null

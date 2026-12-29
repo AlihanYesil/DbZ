@@ -833,6 +833,8 @@ export function App() {
                 return (
                   <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <OthersTabView
+                      version={objectsVersion}
+                      onMenu={(obj, x, y) => setTableMenuRequest({ conn, database: tab.database, obj, x, y })}
                       connection={conn}
                       database={tab.database}
                       schema={tab.schema}

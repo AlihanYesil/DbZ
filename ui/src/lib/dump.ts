@@ -1,7 +1,7 @@
 // Tüm veritabanının SQL yedeği: tablolar, veriler, sonra anahtarlar, fonksiyonlar ve view'lar.
 import { ConnectionProfile } from '../types/db'
 import { dumpTableSql } from './tableOps'
-import { listObjects, readModule, Endpoint } from './transfer'
+import { listObjects, readModule, Endpoint, ObjectKind } from './transfer'
 import { quoteIdent } from './utils'
 
 export async function dumpDatabaseSql(
@@ -39,7 +39,7 @@ export async function dumpDatabaseSql(
     for (const o of modules) {
       onProgress(`${o.kind}: ${o.name}`)
       try {
-        const m = await readModule(ep, { kind: o.kind, schema: o.schema, name: o.name })
+        const m = await readModule(ep, { kind: o.kind as ObjectKind, schema: o.schema, name: o.name })
         out.push(statement(m.create))
       } catch (error) {
         warnings.push(`${o.schema}.${o.name}: ${(error as Error).message}`)

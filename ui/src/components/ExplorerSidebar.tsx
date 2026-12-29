@@ -35,7 +35,7 @@ import {
   FileOutput,
   Eraser,
   Download,
-  X, Bug
+  X, Bug, Play, Package, Zap, ListOrdered
 } from 'lucide-react'
 import {
   ConnectionProfile,
@@ -46,8 +46,10 @@ import {
 } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { fullTools, routineCall, buildSelectSql, formatNumber } from '../lib/utils'
-import { EngineBadge } from './EngineBadge'
+import { definitions, dropSql, duplicateSql, editScript, newObjectName, ObjectRef, renameSql, splitSignature } from '../lib/routines'
 import { dbQuery } from '../lib/dbQuery'
+import { RunRoutineDialog } from './RunRoutineDialog'
+import { EngineBadge } from './EngineBadge'
 import { quoteIdent } from '../lib/utils'
 import { AskDialog, SqlFileDialog } from './SidebarDialogs'
 import { EditDatabaseDialog } from './EditDatabaseDialog'
@@ -146,6 +148,8 @@ export function ExplorerSidebar({
     | { kind: 'excel'; table: TableRef; data: QueryResult }
     | { kind: 'design'; table: TableRef; isNew: boolean }
     | { kind: 'privileges' | 'generate'; table: TableRef }
+    | { kind: 'runRoutine'; conn: ConnectionProfile; database: string; obj: DbObjectInfo }
+    | { kind: 'dropObject' | 'renameObject' | 'copyObject'; conn: ConnectionProfile; database: string; obj: DbObjectInfo }
     | null
   >(null)
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set())
@@ -426,10 +430,73 @@ export function ExplorerSidebar({
     ]
   }
 
+  const objectRef = (conn: ConnectionProfile, o: DbObjectInfo): ObjectRef => ({ engine: conn.engine, kind: o.kind, schema: o.schema, name: o.name, table: o.table })
+  const objectQuery = (conn: ConnectionProfile, database: string) => (sql: string) => dbQuery(conn.id, database, sql)
+
+  const editObject = async (conn: ConnectionProfile, database: string, o: DbObjectInfo) => {
+    const ref = objectRef(conn, o)
+    onOpenQuery(conn, database, editScript(ref, await definitions(objectQuery(conn, database), ref)), splitSignature(conn.engine, o.name).bare)
+  }
+
+  const changeObject = async (conn: ConnectionProfile, database: string, o: DbObjectInfo, action: 'dropObject' | 'renameObject' | 'copyObject', input: string) => {
+    const ref = objectRef(conn, o)
+    const query = objectQuery(conn, database)
+    const newName = newObjectName(conn.engine, input)
+    if (action !== 'dropObject' && newName === splitSignature(conn.engine, o.name).bare) throw new Error('Farklı bir ad yazın')
+    // ad değiştirmenin kendi komutu olan yerde kod okunmaz
+    const needsCode = action === 'copyObject' || (action === 'renameObject' && conn.engine !== 'postgres')
+    const defs = needsCode ? await definitions(query, ref) : []
+    const statements = action === 'dropObject' ? [dropSql(ref)] : action === 'copyObject' ? duplicateSql(ref, defs, newName) : renameSql(ref, defs, newName).sql
+    try {
+      for (const sql of statements) await query(sql)
+    } finally {
+      // yarıda kalsa da ağaç sunucudakini göstersin
+      onTableChanged(conn, database, o.schema, o.name)
+      await loadObjects(conn, database, o.schema)
+    }
+    onToast('success', action === 'dropObject' ? 'Silindi' : action === 'copyObject' ? 'Kopyalandı' : 'Yeniden adlandırıldı')
+  }
+
+  /** Fonksiyon, prosedür, view, trigger, package ve sequence menüsü. */
+  const objectMenu = (conn: ConnectionProfile, database: string, o: DbObjectInfo): MenuEntry[] => {
+    const target = { conn, database, obj: o }
+    const routine = o.kind === 'function' || o.kind === 'procedure'
+    const view = o.kind === 'view' || o.kind === 'matview'
+    const bare = splitSignature(conn.engine, o.name).bare
+    return [
+      ...(routine
+        ? [{ label: 'Çalıştır…', icon: <Play size={13} />, onClick: () => setDialog({ kind: 'runRoutine', ...target }) }]
+        : []),
+      ...(view
+        ? [
+            { label: 'View Verisini Aç', icon: <Eye size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
+            { label: 'Tanım / DDL Gör', icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
+            { label: 'SELECT sorgusu aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
+          ]
+        : []),
+      { label: 'Kodu Düzenle', icon: <PencilRuler size={13} />, onClick: () => run(editObject(conn, database, o)) },
+      ...(routine && (conn.engine === 'postgres' || conn.engine === 'oracle')
+        ? [{ label: 'Adım Adım Hata Ayıkla…', icon: <Bug size={13} />, onClick: () => onDebug(conn, database, o.schema, o.name) }]
+        : []),
+      'separator',
+      { label: 'Yeniden Adlandır…', icon: <Edit3 size={13} />, onClick: () => setDialog({ kind: 'renameObject', ...target }) },
+      { label: 'Çoğalt…', icon: <Files size={13} />, onClick: () => setDialog({ kind: 'copyObject', ...target }) },
+      {
+        label: 'Adını kopyala',
+        icon: <Copy size={13} />,
+        onClick: () => {
+          void navigator.clipboard?.writeText(`${o.schema}.${bare}`)
+          onToast('success', 'Ad kopyalandı')
+        },
+      },
+      { label: 'Sil…', icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'dropObject', ...target }) },
+    ]
+  }
+
   useEffect(() => {
     if (!tableMenuRequest) return
     const { conn, database, obj, x, y } = tableMenuRequest
-    setCtxMenu({ x, y, items: tableMenu(conn, database, obj) })
+    setCtxMenu({ x, y, items: obj.kind === 'table' ? tableMenu(conn, database, obj) : objectMenu(conn, database, obj) })
   }, [tableMenuRequest])
 
   const connectionMenu = (conn: ConnectionProfile): MenuEntry[] => {
@@ -792,19 +859,7 @@ export function ExplorerSidebar({
                                                 onClick={() => onOpenTable(conn, db.name, o, 'data')}
                                                 onContextMenu={(e) => {
                                                   e.preventDefault()
-                                                  setCtxMenu({
-                                                    x: e.clientX,
-                                                    y: e.clientY,
-                                                    items: [
-                                                      { label: 'View Verisini Aç', icon: <Eye size={13} />, onClick: () => onOpenTable(conn, db.name, o, 'data') },
-                                                      { label: 'Tanım / DDL Gör', icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, db.name, o, 'ddl') },
-                                                      {
-                                                        label: 'SELECT sorgusu aç',
-                                                        icon: <FileCode2 size={13} />,
-                                                        onClick: () => onOpenQuery(conn, db.name, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name),
-                                                      },
-                                                    ],
-                                                  })
+                                                  setCtxMenu({ x: e.clientX, y: e.clientY, items: conn.engine === 'mongodb' ? [{ label: 'View Verisini Aç', icon: <Eye size={13} />, onClick: () => onOpenTable(conn, db.name, o, 'data') }] : objectMenu(conn, db.name, o) })
                                                 }}
                                               />
                                             ))}
@@ -831,23 +886,7 @@ export function ExplorerSidebar({
                                                 }}
                                                 onContextMenu={(e) => {
                                                   e.preventDefault()
-                                                  const callSql = routineCall(conn.engine, o.schema, o.name, 'procedure')
-                                                  setCtxMenu({
-                                                    x: e.clientX,
-                                                    y: e.clientY,
-                                                    items: [
-                                                      { label: 'Çalıştırma Sorgusu Aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, db.name, callSql, o.name) },
-                                                      ...((conn.engine === 'postgres' || conn.engine === 'oracle') ? [{ label: 'Adım Adım Hata Ayıkla…', icon: <Bug size={13} />, onClick: () => onDebug(conn, db.name, o.schema, o.name) }] : []),
-                                                      {
-                                                        label: 'Adını kopyala',
-                                                        icon: <Copy size={13} />,
-                                                        onClick: () => {
-                                                          navigator.clipboard?.writeText(`${o.schema}.${o.name}`)
-                                                          onToast('success', 'Prosedür adı kopyalandı')
-                                                        },
-                                                      },
-                                                    ],
-                                                  })
+                                                  setCtxMenu({ x: e.clientX, y: e.clientY, items: objectMenu(conn, db.name, o) })
                                                 }}
                                               />
                                             ))}
@@ -874,28 +913,42 @@ export function ExplorerSidebar({
                                                 }}
                                                 onContextMenu={(e) => {
                                                   e.preventDefault()
-                                                  setCtxMenu({
-                                                    x: e.clientX,
-                                                    y: e.clientY,
-                                                    items: [
-                                                      ...((conn.engine === 'postgres' || conn.engine === 'oracle') ? [{ label: 'Adım Adım Hata Ayıkla…', icon: <Bug size={13} />, onClick: () => onDebug(conn, db.name, o.schema, o.name) }] : []),
-                                                      {
-                                                        label: 'Adını kopyala',
-                                                        icon: <Copy size={13} />,
-                                                        onClick: () => {
-                                                          navigator.clipboard?.writeText(`${o.schema}.${o.name}`)
-                                                          onToast('success', 'Fonksiyon adı kopyalandı')
-                                                        },
-                                                      },
-                                                    ],
-                                                  })
+                                                  setCtxMenu({ x: e.clientX, y: e.clientY, items: objectMenu(conn, db.name, o) })
                                                 }}
                                               />
                                             ))}
                                           </CategoryFolder>
                                         )}
 
-                                        {tables.length === 0 && views.length === 0 && procedures.length === 0 && functions.length === 0 && !isSLoading && (
+                                        {([['package', 'Package\'lar', Package], ['trigger', 'Trigger\'lar', Zap], ['sequence', 'Sequence\'lar', ListOrdered]] as const).map(([kind, label, Icon]) => {
+                                          const list = objs.filter((o) => o.kind === kind)
+                                          const key = `${sKey}:cat:${kind}`
+                                          return list.length === 0 ? null : (
+                                            <CategoryFolder
+                                              key={kind}
+                                              label={label}
+                                              count={list.length}
+                                              open={expanded.has(key) || Boolean(q)}
+                                              icon={<Icon size={12} style={{ color: 'var(--text-muted)' }} />}
+                                              onToggle={() => toggleExpand(key)}
+                                            >
+                                              {list.map((o) => (
+                                                <ObjectRow
+                                                  key={o.name}
+                                                  obj={o}
+                                                  icon={<Icon size={11.5} style={{ color: 'var(--text-muted)' }} />}
+                                                  onClick={() => run(editObject(conn, db.name, o))}
+                                                  onContextMenu={(e) => {
+                                                    e.preventDefault()
+                                                    setCtxMenu({ x: e.clientX, y: e.clientY, items: objectMenu(conn, db.name, o) })
+                                                  }}
+                                                />
+                                              ))}
+                                            </CategoryFolder>
+                                          )
+                                        })}
+
+                                        {objs.length === 0 && !isSLoading && (
                                           <div className="px-2 py-1 text-[11px]" style={{ color: 'var(--text-dim)' }}>
                                             {q ? 'Eşleşme yok' : 'Boş şema'}
                                           </div>
@@ -992,6 +1045,40 @@ export function ExplorerSidebar({
         </div>
       )}
 
+      {dialog?.kind === 'runRoutine' && (
+        <RunRoutineDialog
+          connection={dialog.conn}
+          database={dialog.database}
+          obj={dialog.obj}
+          onOpenQuery={(sql) => onOpenQuery(dialog.conn, dialog.database, sql, splitSignature(dialog.conn.engine, dialog.obj.name).bare)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {(dialog?.kind === 'dropObject' || dialog?.kind === 'renameObject' || dialog?.kind === 'copyObject') && (() => {
+        const { kind, conn, database, obj } = dialog
+        const bare = splitSignature(conn.engine, obj.name).bare
+        const recreates = kind === 'renameObject' && conn.engine !== 'postgres' && !(conn.engine === 'mysql' && obj.kind === 'view') && !(conn.engine === 'oracle' && obj.kind === 'trigger')
+        return (
+          <AskDialog
+            title={kind === 'dropObject' ? `"${bare}" silinsin mi?` : kind === 'renameObject' ? `"${bare}" yeniden adlandır` : `"${bare}" çoğalt`}
+            message={
+              kind === 'dropObject'
+                ? 'Emin misin? Bu işlem geri alınamaz.'
+                : recreates
+                  ? 'Yeni adla yeniden oluşturulup eskisi silinir. Eskisine verilmiş yetkiler taşınmaz; onu çağıran kodlar güncellenmez.'
+                  : kind === 'copyObject' && obj.kind === 'trigger'
+                    ? 'Kopya trigger de aynı olaylarda çalışır.'
+                    : undefined
+            }
+            inputLabel={kind === 'dropObject' ? undefined : 'Yeni ad'}
+            initialValue={kind === 'dropObject' ? '' : kind === 'copyObject' ? `${bare}_kopya` : bare}
+            confirmLabel={kind === 'dropObject' ? 'Sil' : kind === 'renameObject' ? 'Adlandır' : 'Çoğalt'}
+            danger={kind === 'dropObject'}
+            onConfirm={(value) => changeObject(conn, database, obj, kind, value)}
+            onClose={() => setDialog(null)}
+          />
+        )
+      })()}
       {dialog?.kind === 'newDb' && (
         <AskDialog
           title={`Yeni veritabanı: ${dialog.conn.name}`}

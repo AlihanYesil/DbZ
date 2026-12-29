@@ -13,6 +13,24 @@ export interface SqlStatementRange {
  */
 const PLSQL = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(BEGIN|DECLARE|CREATE\s+(OR\s+REPLACE\s+)?((NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE|TYPE))\b/i
 
+const COMMENTS = String.raw`^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*`
+const TSQL = new RegExp(COMMENTS + String.raw`(CREATE(\s+OR\s+ALTER)?|ALTER)\s+(PROC|PROCEDURE|FUNCTION|TRIGGER)\b`, 'i')
+const COMPOUND = new RegExp(COMMENTS + String.raw`CREATE\b[^;(]*?\b(PROCEDURE|FUNCTION|TRIGGER)\b[\s\S]*?\bBEGIN\b`, 'i')
+
+/** Gövdesinde ';' olan bir tanım burada başlıyorsa nerede bittiği: [komutun sonu, devam yeri]. */
+function blockEnd(sql: string, at: number, engine?: string): [number, number] | null {
+  const rest = sql.slice(at)
+  const rule =
+    engine === 'oracle' && PLSQL.test(rest) ? /\n[ \t]*\/[ \t]*(?=\r?\n|$)/
+    : engine === 'mssql' && TSQL.test(rest) ? /\n[ \t]*GO[ \t]*(?=\r?\n|$)/i
+    // MySQL ve SQLite'ta ayırıcı yoktur: tanım betiğin sonuna kadar sürer
+    : (engine === 'mysql' || engine === 'sqlite') && COMPOUND.test(rest) ? /(?!)/
+    : null
+  if (!rule) return null
+  const end = rule.exec(rest)
+  return end ? [at + end.index, at + end.index + end[0].length] : [sql.length, sql.length]
+}
+
 export function splitSqlStatements(sql: string, engine?: string): SqlStatementRange[] {
   const statements: SqlStatementRange[] = []
   const len = sql.length
@@ -43,11 +61,10 @@ export function splitSqlStatements(sql: string, engine?: string): SqlStatementRa
   }
 
   while (i < len) {
-    if (engine === 'oracle' && /^\s*$/.test(sql.slice(stmtStart, i)) && PLSQL.test(sql.slice(i))) {
-      const end = /\n[ \t]*\/[ \t]*(?=\r?\n|$)/.exec(sql.slice(i))
-      const stop = end ? i + end.index : len
-      pushStatement(stop)
-      i = stmtStart = end ? stop + end[0].length : len
+    const block = engine && /^\s*$/.test(sql.slice(stmtStart, i)) && /\S/.test(sql[i]) ? blockEnd(sql, i, engine) : null
+    if (block) {
+      pushStatement(block[0])
+      i = stmtStart = block[1]
       continue
     }
     const ch = sql[i]

@@ -2,7 +2,7 @@ import { editableCode, template } from '../lib/tools'
 import { quoteIdent } from '../lib/utils'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ListTree, Loader2, RefreshCw, Zap } from 'lucide-react'
-import { CellValue, ConnectionProfile, DbEngine } from '../types/db'
+import { CellValue, ConnectionProfile, DbEngine, DbObjectInfo } from '../types/db'
 import { dbQuery } from '../lib/dbQuery'
 import { sqlString } from '../lib/utils'
 
@@ -51,12 +51,16 @@ export function OthersTabView({
   schema,
   onOpenCode,
   onOpenTable,
+  onMenu,
+  version,
 }: {
   connection: ConnectionProfile
   database: string
   schema: string
   onOpenCode: (name: string, code: string) => void
   onOpenTable: (table: string) => void
+  onMenu: (obj: DbObjectInfo, x: number, y: number) => void
+  version: number
 }) {
   const [kind, setKind] = useState<Kind>('trigger')
   const [rows, setRows] = useState<CellValue[][] | null>(null)
@@ -77,7 +81,7 @@ export function OthersTabView({
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, version])
 
   return (
     <div className="flex flex-col h-full w-full overflow-hidden" style={{ background: 'var(--bg-surface)' }}>
@@ -111,7 +115,7 @@ export function OthersTabView({
           {rows ? ` • ${rows.length}` : ''}
         </span>
         <span className="ml-auto text-[11px]" style={{ color: 'var(--text-dim)' }}>
-          Çift tıkla: {kind === 'trigger' ? 'kodunu aç' : 'tablonun yapısını aç'}
+          Çift tıkla: {kind === 'trigger' ? 'kodunu aç • sağ tık: menü' : 'tablonun yapısını aç'}
         </span>
       </div>
 
@@ -129,6 +133,11 @@ export function OthersTabView({
               <tr
                 key={i}
                 data-name={String(r[0])}
+                onContextMenu={(e) => {
+                  if (kind !== 'trigger') return
+                  e.preventDefault()
+                  onMenu({ kind: 'trigger', schema, name: String(r[0]), table: String(r[1]) }, e.clientX, e.clientY)
+                }}
                 className="cursor-default select-none hover:bg-[var(--bg-hover)]"
                 onDoubleClick={() => (kind === 'trigger' ? onOpenCode(String(r[0]), editableCode(connection.engine, String(r[3] ?? ''), `DROP TRIGGER IF EXISTS ${quoteIdent(schema, connection.engine)}.${quoteIdent(String(r[0]), connection.engine)}`)) : onOpenTable(String(r[1])))}
               >

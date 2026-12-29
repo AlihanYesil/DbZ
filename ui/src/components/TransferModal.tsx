@@ -103,7 +103,7 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
     listObjects(endpoint(source))
       .then((list) => {
         if (request !== objectRequest.current) return
-        setObjects(list.map((o) => ({ kind: o.kind, schema: o.schema, name: o.name })))
+        setObjects(list.map((o) => ({ kind: o.kind as TransferObject['kind'], schema: o.schema, name: o.name })))
       })
       .catch((e) => request === objectRequest.current && setObjectError((e as Error).message))
       .finally(() => request === objectRequest.current && setLoadingObjects(false))

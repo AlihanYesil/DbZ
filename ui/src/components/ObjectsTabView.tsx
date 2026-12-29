@@ -134,7 +134,7 @@ export function ObjectsTabView({
     onClick: () => setSelected(o.name),
     onDoubleClick: () => onOpen(o, 'data'),
     onContextMenu: (e: React.MouseEvent) => {
-      if (objectKind !== 'table') return
+      if (connection.engine === 'mongodb' && objectKind !== 'table') return
       e.preventDefault()
       setSelected(o.name)
       onMenu(o, e.clientX, e.clientY)

@@ -64,6 +64,12 @@ public sealed class OracleProvider : IDatabaseProvider
         return rows;
     }
 
+    private static async Task RunAsync(OracleConnection conn, CancellationToken ct, string sql)
+    {
+        await using var cmd = Command(conn, sql);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     private static string Text(object? v) => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
     private static long? Number(object? v) => v == null ? null : Convert.ToInt64(v, CultureInfo.InvariantCulture);
 
@@ -121,14 +127,15 @@ public sealed class OracleProvider : IDatabaseProvider
             SELECT o.object_type, o.object_name, t.num_rows
             FROM all_objects o
             LEFT JOIN all_tables t ON t.owner = o.owner AND t.table_name = o.object_name
-            WHERE o.owner = :s AND o.object_type IN ('TABLE','VIEW','MATERIALIZED VIEW','FUNCTION','PROCEDURE')
+            WHERE o.owner = :s AND o.object_type IN ('TABLE','VIEW','MATERIALIZED VIEW','FUNCTION','PROCEDURE','PACKAGE','SEQUENCE','TRIGGER')
+              AND NOT (o.object_type = 'SEQUENCE' AND o.generated = 'Y')
               AND o.object_name NOT LIKE 'BIN$%' AND o.secondary = 'N'
               AND NOT (o.object_type = 'TABLE' AND EXISTS (SELECT 1 FROM all_mviews m WHERE m.owner = o.owner AND m.mview_name = o.object_name))
             ORDER BY o.object_name
             """, ("s", schema));
         return rows.Select(r => new DbObjectInfo
         {
-            Kind = Text(r[0]) switch { "TABLE" => "table", "VIEW" => "view", "MATERIALIZED VIEW" => "matview", "PROCEDURE" => "procedure", _ => "function" },
+            Kind = Text(r[0]) switch { "TABLE" => "table", "VIEW" => "view", "MATERIALIZED VIEW" => "matview", "PROCEDURE" => "procedure", "PACKAGE" => "package", "SEQUENCE" => "sequence", "TRIGGER" => "trigger", _ => "function" },
             Schema = schema,
             Name = Text(r[1]),
             EstimatedRows = Number(r[2]),
@@ -341,6 +348,8 @@ public sealed class OracleProvider : IDatabaseProvider
             await using var cmd = Command(conn, text);
             cmd.BindByName = false;
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
+            var block = PlSql.IsMatch(text);
+            if (block) await RunAsync(conn, ct, "BEGIN DBMS_OUTPUT.ENABLE(NULL); END;");
             await using (var reader = (OracleDataReader)await cmd.ExecuteReaderAsync(ct))
             {
                 if (reader.FieldCount > 0)
@@ -351,8 +360,20 @@ public sealed class OracleProvider : IDatabaseProvider
                 else result.AffectedRows = reader.RecordsAffected;
             }
 
+            for (var n = 0; block && n < 1000; n++)
+            {
+                await using var next = Command(conn, "BEGIN DBMS_OUTPUT.GET_LINE(:line, :status); END;");
+                var line = new OracleParameter("line", OracleDbType.Varchar2, 32767, null, System.Data.ParameterDirection.Output);
+                var status = new OracleParameter("status", OracleDbType.Int32, System.Data.ParameterDirection.Output);
+                next.Parameters.Add(line);
+                next.Parameters.Add(status);
+                await next.ExecuteNonQueryAsync(ct);
+                if (status.Value?.ToString() != "0") break;
+                result.Messages.Add(line.Value is Oracle.ManagedDataAccess.Types.INullable { IsNull: true } ? "" : line.Value?.ToString() ?? "");
+            }
+
             // Derleme hatası komutu başarısız saymaz; ayrıca sorulur
-            var created = Regex.Match(text, @"CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE BODY|PACKAGE|TYPE)\s+(?:""?([\w$#]+)""?\.)?""?([\w$#]+)""?", RegexOptions.IgnoreCase);
+            var created = Regex.Match(text, @"CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE\s+BODY|PACKAGE|TYPE)\s+(?:""?([\w$#]+)""?\.)?""?([\w$#]+)""?", RegexOptions.IgnoreCase);
             if (created.Success && PlSql.IsMatch(text))
             {
                 var errors = await ReadAsync(conn, ct, "SELECT line, position, text FROM all_errors WHERE owner = NVL(:o, USER) AND name = :n AND attribute = 'ERROR' ORDER BY sequence",
