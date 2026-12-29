@@ -42,12 +42,25 @@ interface DataGridProps {
   onToggleDeleteRow?: (rowIdx: number) => void
   onDeleteInsertRow?: (insertIdx: number) => void
   onSelectedRowChange?: (sel: { row: number; isInsert: boolean } | null) => void
+  onSelectedRowsChange?: (rows: RowRef[]) => void
   focusNewRowTrigger?: number
   onAddRow?: () => void
   onCopyToast?: (msg: string) => void
   onAppendRows?: (rows: Array<Record<string, CellValue>>) => void
   searchQuery?: string
   rowOffset?: number
+}
+
+export type RowRef = { row: number; isInsert: boolean }
+
+/** Seçili satırları toplu siler: hepsi zaten işaretliyse işaretleri kaldırır. Yeni satırlar doğrudan kalkar. */
+export function deleteRows(list: RowRef[], marked: Set<number>, toggle: (row: number) => void, removeInsert: (index: number) => void) {
+  const existing = list.filter((r) => !r.isInsert).map((r) => r.row)
+  const unmarked = existing.filter((row) => !marked.has(row))
+  const inserts = list.filter((r) => r.isInsert).map((r) => r.row)
+  ;(unmarked.length > 0 || inserts.length > 0 ? unmarked : existing).forEach(toggle)
+  // sondan başa: kalanların sırası kaymasın
+  inserts.sort((a, b) => b - a).forEach(removeInsert)
 }
 
 const DEFAULT_COL_WIDTH = 165
@@ -75,6 +88,7 @@ export function DataGrid({
   onToggleDeleteRow,
   onDeleteInsertRow,
   onSelectedRowChange,
+  onSelectedRowsChange,
   focusNewRowTrigger = 0,
   onCopyToast,
   onAppendRows,
@@ -319,6 +333,12 @@ export function DataGrid({
       return
     }
     if (picked) {
+      // Delete: seçili satırlar; hücre seçiminde yanlışlıkla silinmesin diye Ctrl+Delete
+      if (editable && e.key === 'Delete' && (mod || picked.kind === 'rows') && pickedRows.length > 0) {
+        e.preventDefault()
+        removePicked()
+        return
+      }
       if (e.key === 'Escape') {
         e.preventDefault()
         setPicked(null)
@@ -493,6 +513,14 @@ export function DataGrid({
     }
     return lines
   }
+
+  const pickedRows: RowRef[] = picked && picked.kind !== 'cols' ? selectionLines().map((l) => rowRef(l.display)) : []
+  useEffect(() => {
+    onSelectedRowsChange?.(pickedRows)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked])
+  const allMarked = pickedRows.length > 0 && pickedRows.every((r) => !r.isInsert && pendingDeletes.has(r.row))
+  const removePicked = () => deleteRows(pickedRows, pendingDeletes, (row) => onToggleDeleteRow?.(row), (index) => onDeleteInsertRow?.(index))
 
   const valueAt = (display: number, colIdx: number): CellValue => {
     const { row, isInsert } = rowRef(display)
@@ -1079,6 +1107,20 @@ export function DataGrid({
               <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
             </>
           )}
+          {editable && pickedRows.length > (contextMenu.bulkOnly ? 0 : 1) && (
+            <>
+              <MenuItem
+                icon={allMarked ? <RotateCcw size={13} /> : <Trash2 size={13} />}
+                label={allMarked ? `${pickedRows.length} Satırın Silme İşaretini Kaldır` : `Seçili ${pickedRows.length} Satırı Sil`}
+                danger={!allMarked}
+                onClick={() => {
+                  removePicked()
+                  setContextMenu(null)
+                }}
+              />
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+            </>
+          )}
           {picked && (
             <>
               <MenuItem
@@ -1172,7 +1214,7 @@ export function DataGrid({
               setContextMenu(null)
             }}
           />
-          {editable && (
+          {editable && pickedRows.length <= 1 && (
             <>
               <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
               {contextMenu.isInsert ? (
@@ -1241,6 +1283,9 @@ export function DataGrid({
             ) : (
               <BarButton onClick={() => openBulkEdit()}>Toplu güncelle</BarButton>
             ))}
+          {editable && pickedRows.length > 0 && picked.kind === 'rows' && (
+            <BarButton onClick={removePicked}>{allMarked ? 'Silmeyi geri al' : 'Sil'}</BarButton>
+          )}
           <BarButton onClick={() => copySelection()}>Kopyala</BarButton>
           {singleCol === null ? (
             <BarButton onClick={() => copySelection('comma')}>Virgüllü kopyala</BarButton>

@@ -6,7 +6,7 @@ import { rpc } from '../lib/rpc'
 import { dbQuery } from '../lib/dbQuery'
 import { valueProblem } from '../lib/values'
 import { Name, parseEditableSelect } from '../lib/editableQuery'
-import { DataGrid } from './DataGrid'
+import { DataGrid, deleteRows, RowRef } from './DataGrid'
 
 export interface EditTarget {
   database: string
@@ -89,6 +89,7 @@ export function ResultEditor({
   onToast: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void
 }) {
   const [selected, setSelected] = useState<{ row: number; isInsert: boolean } | null>(null)
+  const [selectedRows, setSelectedRows] = useState<RowRef[]>([])
   const [focusTrigger, setFocusTrigger] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -212,8 +213,12 @@ export function ResultEditor({
       <div className="flex items-center gap-1.5 px-3 py-1 border-b shrink-0 text-[11.5px]" style={{ borderColor: 'var(--border)', background: 'var(--bg-chrome)' }}>
         <Button onClick={addRow} icon={<Plus size={12} />}>Yeni satır</Button>
         <Button
-          disabled={!selected}
-          onClick={() => selected && (selected.isInsert ? removeInsert(selected.row) : toggleDelete(selected.row))}
+          disabled={!selected && selectedRows.length < 2}
+          onClick={() =>
+            selectedRows.length > 1
+              ? deleteRows(selectedRows, pending.deletes, toggleDelete, removeInsert)
+              : selected && (selected.isInsert ? removeInsert(selected.row) : toggleDelete(selected.row))
+          }
           icon={<Trash2 size={12} />}
         >
           Satırı sil
@@ -257,6 +262,7 @@ export function ResultEditor({
           onToggleDeleteRow={toggleDelete}
           onDeleteInsertRow={removeInsert}
           onSelectedRowChange={setSelected}
+          onSelectedRowsChange={setSelectedRows}
           focusNewRowTrigger={focusTrigger}
           onAddRow={addRow}
           onAppendRows={(rows) => onChange((p) => ({ ...p, inserts: [...p.inserts, ...rows] }))}

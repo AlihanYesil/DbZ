@@ -24,7 +24,7 @@ import {
 } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { fullTools, formatBytes, formatNumber, quoteIdent, toCsv, toInsertSql, toJson } from '../lib/utils'
-import { DataGrid } from './DataGrid'
+import { DataGrid, deleteRows, RowRef } from './DataGrid'
 import { SqlEditor } from './SqlEditor'
 import {
   FilterSortPanel,
@@ -96,6 +96,7 @@ export function TableTabView({
   const [pendingDeletes, setPendingDeletes] = useState<Set<number>>(new Set())
   const [pendingInserts, setPendingInserts] = useState<Array<Record<string, CellValue>>>([])
   const [selectedRow, setSelectedRow] = useState<{ row: number; isInsert: boolean } | null>(null)
+  const [selectedRows, setSelectedRows] = useState<RowRef[]>([])
   const [focusNewRowTrigger, setFocusNewRowTrigger] = useState(0)
   const [previewSql, setPreviewSql] = useState<string | null>(null)
   const [showExport, setShowExport] = useState(false)
@@ -563,6 +564,20 @@ export function TableTabView({
   }
 
   const deleteRecord = () => {
+    if (view === 'grid' && selectedRows.length > 1) {
+      deleteRows(
+        selectedRows,
+        pendingDeletes,
+        (row) =>
+          setPendingDeletes((prev) => {
+            const next = new Set(prev)
+            if (!next.delete(row)) next.add(row)
+            return next
+          }),
+        (index) => setPendingInserts((prev) => prev.filter((_, i) => i !== index))
+      )
+      return
+    }
     if (!currentRecord) return
     const { row, isInsert } = currentRecord
     if (isInsert) {
@@ -826,6 +841,7 @@ export function TableTabView({
                   pendingUpdates={pendingUpdates}
                   pendingDeletes={pendingDeletes}
                   pendingInserts={pendingInserts}
+                  onSelectedRowsChange={setSelectedRows}
                   onEditCell={handleEditCell}
                   onEditInsertCell={(iIdx, colName, val) =>
                     setPendingInserts((prev) =>
@@ -861,7 +877,7 @@ export function TableTabView({
             editable={editable}
             loading={loading}
             dirty={changeCount > 0}
-            canDelete={currentRecord !== null}
+            canDelete={currentRecord !== null || (view === 'grid' && selectedRows.length > 1)}
             onAdd={addRecord}
             onDelete={deleteRecord}
             onSave={() => {
