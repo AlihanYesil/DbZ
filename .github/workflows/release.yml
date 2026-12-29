@@ -10,8 +10,9 @@ permissions:
 
 jobs:
   unix:
+    # unix.yml içindeki "ekle" işi burada çalışmaz, ama istediği izin verilmezse GitHub akışı başlatmaz
     permissions:
-      contents: read
+      contents: write
     uses: ./.github/workflows/unix.yml
 
   release:
