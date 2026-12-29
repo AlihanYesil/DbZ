@@ -11,7 +11,7 @@ export interface SqlStatementRange {
  * MSSQL bracket identifiers [...], line comments (--), block comments (/* * /),
  * and PostgreSQL dollar-quoted strings ($tag$...$tag$).
  */
-const PLSQL = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(BEGIN|DECLARE|CREATE\s+(OR\s+REPLACE\s+)?((NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE|TYPE))\b/i
+const PLSQL = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(BEGIN(?!\s+(?:TRANSACTION|WORK)\b|\s*;)|DECLARE|CREATE\s+(OR\s+REPLACE\s+)?((NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE|TYPE))\b/i
 
 const COMMENTS = String.raw`^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*`
 const TSQL = new RegExp(COMMENTS + String.raw`(CREATE(\s+OR\s+ALTER)?|ALTER)\s+(PROC|PROCEDURE|FUNCTION|TRIGGER)\b`, 'i')

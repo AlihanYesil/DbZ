@@ -49,7 +49,29 @@ public sealed class MainForm : Form
         Controls.Add(_webView);
 
         Load += async (_, _) => await InitWebViewAsync();
+        FormClosing += ConfirmCloseAsync;
         HandleCreated += (_, _) => ApplyWindowTheme(true);
+    }
+
+    private bool _closeConfirmed;
+
+    // Kaydedilmemiş satır değişikliği ya da açık işlem varsa kapatmadan sorulur
+    private async void ConfirmCloseAsync(object? sender, FormClosingEventArgs e)
+    {
+        if (_closeConfirmed || _webView.CoreWebView2 == null || e.CloseReason == CloseReason.WindowsShutDown) return;
+        e.Cancel = true;
+        var pending = false;
+        try
+        {
+            var check = _webView.CoreWebView2.ExecuteScriptAsync("!!document.querySelector('[data-pending-changes],[data-open-transaction]')");
+            // yanıt vermeyen sayfa pencereyi kilitlemesin
+            if (await Task.WhenAny(check, Task.Delay(2000)) == check) pending = await check == "true";
+        }
+        catch { }
+        if (pending && MessageBox.Show(this, "Kaydedilmemiş değişiklik ya da açık işlem var. Kapatılırsa kaybolur.\n\nYine de kapatılsın mı?",
+                "dbZ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        _closeConfirmed = true;
+        BeginInvoke(Close);
     }
 
     private void ApplyWindowTheme(bool dark)

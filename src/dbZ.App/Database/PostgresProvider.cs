@@ -540,13 +540,21 @@ public sealed class PostgresProvider : IDatabaseProvider
 
         try
         {
-            await using var conn = new NpgsqlConnection(BuildConnectionString(profile, database));
-            conn.Notice += (_, e) =>
+            await using var lease = await QuerySessions.LeaseAsync(async () =>
+            {
+                var opened = new NpgsqlConnection(BuildConnectionString(profile, database));
+                await opened.OpenAsync(ct);
+                return opened;
+            }, ct);
+            var conn = (NpgsqlConnection)lease.Connection;
+            NoticeEventHandler notice = (_, e) =>
             {
                 if (!string.IsNullOrEmpty(e.Notice.MessageText))
                     result.Messages.Add($"{e.Notice.Severity}: {e.Notice.MessageText}");
             };
-            await conn.OpenAsync(ct);
+            conn.Notice += notice;
+            lease.OnRelease(() => conn.Notice -= notice);
+            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.");
 
             await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = 0 };
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });

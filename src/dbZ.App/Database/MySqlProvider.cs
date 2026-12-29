@@ -308,8 +308,12 @@ public sealed class MySqlProvider : IDatabaseProvider
         var result = new QueryResult { RequestId = requestId, StatementType = ReaderHelper.DetectStatementType(sql) };
         try
         {
-            await using var conn = await OpenAsync(profile, database, ct);
-            conn.InfoMessage += (_, e) => { foreach (var error in e.Errors) result.Messages.Add(error.Message); };
+            await using var lease = await QuerySessions.LeaseAsync(async () => await OpenAsync(profile, database, ct), ct);
+            var conn = (MySqlConnection)lease.Connection;
+            MySqlInfoMessageEventHandler info = (_, e) => { foreach (var error in e.Errors) result.Messages.Add(error.Message); };
+            conn.InfoMessage += info;
+            lease.OnRelease(() => conn.InfoMessage -= info);
+            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.");
             await using var cmd = new MySqlCommand(sql, conn) { CommandTimeout = 0 };
             try
             {
@@ -328,7 +332,7 @@ public sealed class MySqlProvider : IDatabaseProvider
                 while (await reader.NextResultAsync(ct));
                 result.AffectedRows = reader.RecordsAffected;
             }
-            catch (MySqlException ex) when (conn.State == System.Data.ConnectionState.Open)
+            catch (MySqlException ex) when (!lease.Persistent && conn.State == System.Data.ConnectionState.Open)
             {
                 // Yarım kalan işlem hemen geri alınır; içe aktarmada Excel satır numarası eklenir
                 var row = await RecoverAsync(conn);

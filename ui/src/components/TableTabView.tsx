@@ -634,7 +634,7 @@ export function TableTabView({
         }
 
   return (
-    <div ref={rootRef} className="flex flex-col w-full h-full overflow-hidden" style={{ background: 'var(--bg-surface)' }}>
+    <div ref={rootRef} className="flex flex-col w-full h-full overflow-hidden" style={{ background: 'var(--bg-surface)' }} data-pending-changes={changeCount || undefined}>
       {/* Table Top Header */}
       <div
         className="flex items-center justify-between gap-2 px-3 py-1.5 border-b shrink-0"

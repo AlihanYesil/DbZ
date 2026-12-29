@@ -533,13 +533,21 @@ public sealed class SqlServerProvider : IDatabaseProvider
 
         try
         {
-            await using var conn = new SqlConnection(BuildConnectionString(profile, database));
-            conn.InfoMessage += (_, e) =>
+            await using var lease = await QuerySessions.LeaseAsync(async () =>
+            {
+                var opened = new SqlConnection(BuildConnectionString(profile, database));
+                await opened.OpenAsync(ct);
+                return opened;
+            }, ct);
+            var conn = (SqlConnection)lease.Connection;
+            SqlInfoMessageEventHandler info = (_, e) =>
             {
                 if (!string.IsNullOrEmpty(e.Message))
                     result.Messages.Add(e.Message);
             };
-            await conn.OpenAsync(ct);
+            conn.InfoMessage += info;
+            lease.OnRelease(() => conn.InfoMessage -= info);
+            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.");
 
             await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = 0 };
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });

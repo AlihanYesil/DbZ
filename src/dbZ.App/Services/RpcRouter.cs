@@ -127,6 +127,7 @@ public sealed class RpcRouter
 
             case "connections.disconnect":
                 // Havuzda bekleyen boş bağlantılar kapatılır; kullanılmakta olanlar etkilenmez
+                await QuerySessions.CloseConnectionAsync(GetString(p, "id") ?? "");
                 _tunnels.Close(GetString(p, "id") ?? "");
                 Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
                 Npgsql.NpgsqlConnection.ClearAllPools();
@@ -137,6 +138,7 @@ public sealed class RpcRouter
             case "connections.delete":
             {
                 var id = RequireString(p, "id");
+                await QuerySessions.CloseConnectionAsync(id);
                 _tunnels.Close(id);
                 return new { ok = _store.Delete(id) };
             }
@@ -247,6 +249,8 @@ public sealed class RpcRouter
 
                 using var cts = new CancellationTokenSource();
                 _inflight[reqId] = cts;
+                // sorgu sekmesi kendi bağlantısını kullanır; diğer çağrılarda oturum yoktur
+                QuerySessions.Use(GetString(p, "sessionId"), conn.Id, db);
                 try
                 {
                     var res = await GetProvider(conn.Engine).ExecuteQueryAsync(conn, db, sql, maxRows, reqId, cts.Token);
@@ -271,6 +275,10 @@ public sealed class RpcRouter
                     _inflight.TryRemove(reqId, out _);
                 }
             }
+
+            case "session.close":
+                await QuerySessions.CloseAsync(RequireString(p, "sessionId"));
+                return new { ok = true };
 
             case "query.plan":
             {

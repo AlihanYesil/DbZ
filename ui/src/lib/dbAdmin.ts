@@ -20,7 +20,11 @@ export function maintenanceDatabase(conn: ConnectionProfile, target: string): st
 }
 
 // Havuzda bekleyen kendi bağlantılarımız işlemi engellemesin
-const releasePools = (conn: ConnectionProfile) => rpc('connections.disconnect', { id: conn.id })
+const releasePools = (conn: ConnectionProfile) => {
+  // sorgu sekmelerinin kalıcı bağlantıları da kapanır
+  window.dispatchEvent(new CustomEvent('dbz-sessions-closed', { detail: conn.id }))
+  return rpc('connections.disconnect', { id: conn.id })
+}
 
 export interface DatabaseSettings {
   name: string

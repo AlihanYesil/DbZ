@@ -39,6 +39,7 @@ import { parsePlan } from '../lib/planTree'
 import { applyParams, findParams, QueryParam } from '../lib/params'
 import { deleteSnippet, loadSnippets, saveSnippet } from '../lib/snippets'
 import { PlanView } from './PlanView'
+import { transactionAfter, unguardedStatements } from '../lib/safety'
 import { ParamsDialog } from './ParamsDialog'
 import { fullTools, toCsv, toInsertSql, toJson } from '../lib/utils'
 import { SqlEditor, EditorSelectionMeta } from './SqlEditor'
@@ -74,6 +75,10 @@ interface NamedResult {
   connectionId: string
   /** yürütme planı sonucu */
   plan?: boolean
+  /** satır düzenlemenin hedefi; "USE" ile sekmenin veritabanından ayrılmış olabilir */
+  editDatabase?: string
+  /** arama yolu değiştirildiyse tablo adı güvenle bulunamaz */
+  moved?: boolean
 }
 
 function getTemplates(engine: DbEngine) {
@@ -137,6 +142,7 @@ function getTemplates(engine: DbEngine) {
 }
 
 export function QueryTabView({
+  tabId,
   connection,
   database,
   sql,
@@ -169,6 +175,33 @@ export function QueryTabView({
   const [snippetName, setSnippetName] = useState<string | null>(null)
   const [asking, setAsking] = useState<{ names: string[]; statements: string[]; label: string; method: 'query.execute' | 'query.plan' } | null>(null)
   const paramValues = useRef<Record<string, QueryParam>>({})
+  // sekmenin kendi bağlantısında açık işlem var mı
+  const [inTransaction, setInTransaction] = useState(false)
+  const transactionRef = useRef(false)
+  const setTransaction = (open: boolean) => {
+    transactionRef.current = open
+    setInTransaction(open)
+  }
+  // sekmenin bağlantısında "USE" ya da şema değiştiren komut çalıştıysa
+  const usedDatabase = useRef<string | null>(null)
+  const movedSchema = useRef(false)
+  // WHERE'siz komut onay bekliyor
+  const [risky, setRisky] = useState<{ found: string[]; go: () => void } | null>(null)
+
+  const forgetSession = () => {
+    setTransaction(false)
+    usedDatabase.current = null
+    movedSchema.current = false
+  }
+
+  // bağlantı kapatılınca sunucu işlemi geri alır
+  useEffect(() => {
+    const closed = (e: Event) => (e as CustomEvent<string>).detail === connection.id && forgetSession()
+    window.addEventListener('dbz-sessions-closed', closed)
+    return () => window.removeEventListener('dbz-sessions-closed', closed)
+  }, [connection.id])
+  // veritabanı ya da bağlantı değişince sunucudaki oturum da yenilenir
+  useEffect(() => forgetSession(), [connection.id, database])
   const [selMeta, setSelMeta] = useState<EditorSelectionMeta>({
     selectedText: '',
     selectionLength: 0,
@@ -200,10 +233,16 @@ export function QueryTabView({
     const named = activeNamed
     if (!named || !named.result.ok || !named.result.columns.length || targets[named.id]) return
     if (named.connectionId !== connection.id) return
-    findEditTarget(connection, named.database, named.sql, named.result)
+    // işlem açıkken başka bağlantıdan bakmak kilitte bekleyebilir
+    if (inTransaction) return
+    if (named.moved) {
+      setTargets((prev) => ({ ...prev, [named.id]: { reason: 'Salt okunur: arama yolu değiştirildi' } }))
+      return
+    }
+    findEditTarget(connection, named.editDatabase ?? named.database, named.sql, named.result)
       .catch((e): TargetState => ({ reason: `Salt okunur: tablo bilgisi alınamadı (${(e as Error).message})` }))
       .then((state) => setTargets((prev) => ({ ...prev, [named.id]: state })))
-  }, [activeNamed, connection, targets])
+  }, [activeNamed, connection, targets, inTransaction])
 
   // kayıttan sonra aynı sorgu yeniden okunur
   const reload = async (named: NamedResult) => {
@@ -211,6 +250,8 @@ export function QueryTabView({
       connectionId: named.connectionId,
       database: named.database,
       sql: named.sql,
+      // başka veritabanına geçildiyse sekmenin oturumuna dokunulmaz
+      sessionId: named.database === database ? tabId : undefined,
       maxRows,
       noHistory: true,
       requestId: `q_${Date.now()}_r`,
@@ -222,9 +263,14 @@ export function QueryTabView({
 
   // ":ad" parametresi olan sorguda önce değerler sorulur
   const runStatements = (statements: string[], labelPrefix: string, method: 'query.execute' | 'query.plan' = 'query.execute') => {
-    const names = findParams(statements, connection.engine)
-    if (names.length) setAsking({ names, statements, label: labelPrefix, method })
-    else void execute(statements, labelPrefix, method)
+    const go = () => {
+      const names = findParams(statements, connection.engine)
+      if (names.length) setAsking({ names, statements, label: labelPrefix, method })
+      else void execute(statements, labelPrefix, method)
+    }
+    const found = labelPrefix === 'Plan' ? [] : unguardedStatements(statements, connection.engine)
+    if (found.length) setRisky({ found, go })
+    else go()
   }
 
   const execute = async (statements: string[], labelPrefix: string, method: 'query.execute' | 'query.plan') => {
@@ -257,11 +303,21 @@ export function QueryTabView({
             sql: stmt,
             maxRows,
             requestId: reqId,
+            sessionId: tabId,
           })
+          if (method === 'query.execute') {
+            if (res.messages.some((m) => m.startsWith('Bağlantı yenilendi'))) forgetSession()
+            setTransaction(transactionAfter(transactionRef.current, stmt, connection.engine, res.ok))
+            const used = connection.engine === 'mssql' || connection.engine === 'mysql' ? /(?:^|\n)\s*use\s+[[`"]?([^\]`"\s;]+)/i.exec(stmt)?.[1] : undefined
+            if (res.ok && used) usedDatabase.current = used
+            if (res.ok && /\bsearch_path\b|\bcurrent_schema\b|^\s*set\s+schema\b/i.test(stmt)) movedSchema.current = true
+          }
           collected.push({
             ...context,
             sql: method === 'query.plan' ? `SHOWPLAN ${stmt}` : stmt,
             plan: labelPrefix === 'Plan',
+            editDatabase: usedDatabase.current ?? database,
+            moved: movedSchema.current,
             id: reqId,
             label: cleaned.length === 1 ? labelPrefix : `Sonuç ${i + 1}`,
             sqlSnippet: stmt.replace(/\s+/g, ' ').slice(0, 120),
@@ -674,9 +730,21 @@ export function QueryTabView({
             </span>
           </div>
 
+          {inTransaction && (
+            <div data-open-transaction className="flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg text-[11.5px] font-semibold" style={{ color: 'var(--warn)', border: '1px solid var(--warn)' }}>
+              <span className="whitespace-nowrap mr-1">İşlem açık</span>
+              <button type="button" disabled={running} onClick={() => runStatements(['COMMIT'], 'Sonuç')} className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40" style={{ color: 'var(--ok)' }}>COMMIT</button>
+              <button type="button" disabled={running} onClick={() => runStatements(['ROLLBACK'], 'Sonuç')} className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40" style={{ color: 'var(--err)' }}>ROLLBACK</button>
+            </div>
+          )}
+
           <select
             value={database}
-            onChange={(e) => onDatabaseChange(e.target.value)}
+            onChange={(e) => {
+              // veritabanı değişince sekmenin bağlantısı yenilenir, açık işlem geri alınır
+              if (inTransaction) onToast('error', 'Önce işlemi bitirin', 'COMMIT ya da ROLLBACK çalıştırın.')
+              else onDatabaseChange(e.target.value)
+            }}
             className="px-2 py-1 rounded-lg text-[11.5px] font-mono-sql outline-none border"
             style={{
               background: 'var(--bg-editor)',
@@ -968,7 +1036,7 @@ export function QueryTabView({
             (() => {
               const named = activeNamed!
               const state = targets[named.id]
-              if (state && 'target' in state) {
+              if (state && 'target' in state && !inTransaction) {
                 return (
                   <ResultEditor
                     key={named.id}
@@ -987,7 +1055,7 @@ export function QueryTabView({
                 <div className="flex flex-col h-full overflow-hidden">
                   {state && (
                     <div className="px-3 py-1 text-[11.5px] border-b shrink-0" style={{ color: 'var(--text-dim)', borderColor: 'var(--border)', background: 'var(--bg-chrome)' }}>
-                      {state.reason}
+                      {'reason' in state ? state.reason : 'Salt okunur: açık işlem var'}
                     </div>
                   )}
                   <div className="flex-1 min-h-0">
@@ -1049,6 +1117,31 @@ export function QueryTabView({
           ) : null}
         </div>
       </div>
+      {risky && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(3,6,12,0.65)' }}>
+          <div role="alertdialog" className="w-full max-w-[560px] rounded-2xl p-4 space-y-3 text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
+            <h3 className="text-[14px] font-semibold">WHERE koşulu yok</h3>
+            <div style={{ color: 'var(--err)' }}>
+              Emin misin? Bu komut tablodaki <strong>tüm satırları</strong> etkiler ({connection.name} › {database}).
+            </div>
+            <pre className="max-h-[160px] overflow-auto select-text whitespace-pre-wrap font-mono-sql text-[11.5px]">{risky.found.join(';\n\n')}</pre>
+            <div className="flex justify-end gap-2">
+              <button type="button" autoFocus onClick={() => setRisky(null)} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">Vazgeç</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRisky(null)
+                  risky.go()
+                }}
+                className="px-3 py-1.5 rounded-lg font-semibold text-white"
+                style={{ background: 'var(--err)' }}
+              >
+                Yine de çalıştır
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {asking && (
         <ParamsDialog
           names={asking.names}

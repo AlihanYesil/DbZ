@@ -2,6 +2,6 @@
 import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 
-await build({ entryPoints: ['tests/excel.test.ts', 'tests/editableQuery.test.ts', 'tests/importKeys.test.ts', 'tests/plan.test.ts'], bundle: true, platform: 'node', format: 'esm', outdir: 'tests/.out', outExtension: { '.js': '.mjs' },
+await build({ entryPoints: ['tests/excel.test.ts', 'tests/editableQuery.test.ts', 'tests/importKeys.test.ts', 'tests/plan.test.ts', 'tests/safety.test.ts'], bundle: true, platform: 'node', format: 'esm', outdir: 'tests/.out', outExtension: { '.js': '.mjs' },
   banner: { js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);" } })
-process.exit(spawnSync(process.execPath, ['--test', 'tests/.out/excel.test.mjs', 'tests/.out/editableQuery.test.mjs', 'tests/.out/importKeys.test.mjs', 'tests/.out/plan.test.mjs'], { stdio: 'inherit' }).status ?? 1)
+process.exit(spawnSync(process.execPath, ['--test', 'tests/.out/excel.test.mjs', 'tests/.out/editableQuery.test.mjs', 'tests/.out/importKeys.test.mjs', 'tests/.out/plan.test.mjs', 'tests/.out/safety.test.mjs'], { stdio: 'inherit' }).status ?? 1)

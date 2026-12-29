@@ -2,7 +2,7 @@ import { fullTools } from './lib/utils'
 import { Activity, Clock, GitCompare, Save, Search as SearchIcon, Bug } from 'lucide-react'
 import { ToolKind, ToolModal } from './components/Tools'
 import { template } from './lib/tools'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeftRight,
   FileSpreadsheet,
@@ -62,6 +62,7 @@ import { routineDefinition } from './lib/dbQuery'
 import { UsersTabView } from './components/UsersTabView'
 import { OthersTabView } from './components/OthersTabView'
 import { BackupModal } from './components/BackupModal'
+import { hasUnsavedQuery, loadWorkspace, saveWorkspace } from './lib/workspace'
 import { ImportModal, ImportPreset } from './components/ImportModal'
 import type { TableMenuRequest } from './components/ExplorerSidebar'
 
@@ -76,8 +77,13 @@ export function App() {
   const [completionsMap, setCompletionsMap] = useState<Record<string, CompletionItem[]>>({})
   const [activeConnectionId, setActiveConnectionId] = useState<string | null>(null)
 
-  const [tabs, setTabs] = useState<WorkspaceTab[]>([{ id: 'home', kind: 'home', title: 'Başlangıç' }])
-  const [activeTabId, setActiveTabId] = useState('home')
+  const [restored] = useState(loadWorkspace)
+  const [tabs, setTabs] = useState<WorkspaceTab[]>(restored.tabs)
+  const [activeTabId, setActiveTabId] = useState(restored.activeTabId)
+  // geri getirilen sekmeler ancak seçilince yüklenir: açılışta her sunucuya bağlanılmaz
+  const sleeping = useRef(new Set(restored.tabs.filter((t) => t.kind !== 'home').map((t) => t.id)))
+  const [closing, setClosing] = useState<{ id: string; reasons: string[] } | null>(null)
+  useEffect(() => saveWorkspace(tabs, activeTabId), [tabs, activeTabId])
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [tableMenuRequest, setTableMenuRequest] = useState<TableMenuRequest | null>(null)
@@ -126,6 +132,8 @@ export function App() {
         rpc<SavedQuery[]>('saved.list'),
       ])
       setConnections(conns)
+      // silinmiş bağlantıların saklanan sekmeleri gösterilmez
+      setTabs((prev) => prev.filter((t) => t.kind === 'home' || conns.some((c) => c.id === t.connectionId)))
       setHistory(hist)
       setSavedQueries(saved)
       if (conns.length > 0 && !activeConnectionId) setActiveConnectionId(conns[0].id)
@@ -187,7 +195,7 @@ export function App() {
       const defaultTitle = title || `Sorgu ${tabs.filter((t) => t.kind === 'query').length + 1}`
       setTabs((prev) => [
         ...prev,
-        { id, kind: 'query', title: defaultTitle, connectionId: conn.id, database: targetDb, sql },
+        { id, kind: 'query', title: defaultTitle, connectionId: conn.id, database: targetDb, sql, openedSql: sql },
       ])
       setActiveTabId(id)
       setActiveConnectionId(conn.id)
@@ -279,9 +287,19 @@ export function App() {
     setActiveConnectionId(tab.connectionId)
   }, [])
 
-  const closeTab = useCallback(
+  /** Sekme kapanırsa kaybolacaklar */
+  const lossesOf = (tab: WorkspaceTab) => {
+    const inside = (selector: string) => Boolean(document.querySelector(`[data-tab="${CSS.escape(tab.id)}"] ${selector}`))
+    return [
+      inside('[data-pending-changes]') ? 'Kaydedilmemiş satır değişiklikleri silinecek.' : '',
+      inside('[data-open-transaction]') ? 'Açık işlem geri alınacak (ROLLBACK).' : '',
+      hasUnsavedQuery(tab, savedQueries) ? 'Kaydedilmemiş sorgu metni silinecek.' : '',
+    ].filter(Boolean)
+  }
+
+  const removeTab = useCallback(
     (id: string) => {
-      if (id === 'home') return
+      void rpc('session.close', { sessionId: id }).catch(() => {})
       setTabs((prev) => {
         const idx = prev.findIndex((t) => t.id === id)
         const next = prev.filter((t) => t.id !== id)
@@ -295,10 +313,28 @@ export function App() {
     [activeTabId]
   )
 
+  const closeTab = (id: string) => {
+    const tab = tabs.find((t) => t.id === id)
+    if (!tab || tab.kind === 'home') return
+    const reasons = lossesOf(tab)
+    if (reasons.length) setClosing({ id, reasons })
+    else removeTab(id)
+  }
+  // klavye kısayolu her zaman güncel sekme listesini görsün
+  const closeTabRef = useRef(closeTab)
+  closeTabRef.current = closeTab
+
   // Kapatılan bağlantının / veritabanının sekmeleri de kapanır
   const closeTabsOf = (connectionId: string, database?: string) => {
-    const gone = (t: WorkspaceTab) =>
-      t.kind !== 'home' && t.connectionId === connectionId && (database === undefined || t.database === database)
+    const affected = tabs.filter(
+      (t) => t.kind !== 'home' && t.connectionId === connectionId && (database === undefined || t.database === database)
+    )
+    // kaydedilmemiş işi olan sekme kapatılmaz
+    const kept = new Set(affected.filter((t) => lossesOf(t).some((r) => !r.startsWith('Açık işlem'))).map((t) => t.id))
+    const gone = (t: WorkspaceTab) => affected.some((a) => a.id === t.id) && !kept.has(t.id)
+    for (const t of affected) void rpc('session.close', { sessionId: t.id }).catch(() => {})
+    window.dispatchEvent(new CustomEvent('dbz-sessions-closed', { detail: connectionId }))
+    if (kept.size) toast('info', 'Kaydedilmemiş sekmeler açık bırakıldı')
     setTabs((prev) => prev.filter((t) => !gone(t)))
     if (tabs.some((t) => t.id === activeTabId && gone(t))) setActiveTabId('home')
     setContext(null)
@@ -330,7 +366,7 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
         if (activeTabId !== 'home') {
           e.preventDefault()
-          closeTab(activeTabId)
+          closeTabRef.current(activeTabId)
         }
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
         e.preventDefault()
@@ -757,7 +793,7 @@ export function App() {
               const hidden = tab.id !== activeTabId
               if (tab.kind === 'home') {
                 return (
-                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                  <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <HomeLaunchpad
                       onToast={toast}
                       onConnectionsImported={() => {
@@ -786,10 +822,21 @@ export function App() {
 
               const conn = connections.find((c) => c.id === tab.connectionId)
               if (!conn) return null
+              if (sleeping.current.has(tab.id)) {
+                if (hidden) return null
+                sleeping.current.delete(tab.id)
+                if (tab.kind === 'query') {
+                  void ensureCompletions(conn.id, tab.database)
+                  if (conn.engine !== 'redis' && !databasesByConn[conn.id])
+                    void rpc<DatabaseInfo[]>('schema.databases', { connectionId: conn.id })
+                      .then((dbs) => setDatabasesByConn((prev) => ({ ...prev, [conn.id]: dbs })))
+                      .catch(() => {})
+                }
+              }
 
               if (tab.kind === 'debug') {
                 return (
-                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                  <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <DebugTabView connection={conn} database={tab.database} schema={tab.schema} name={tab.name} hidden={hidden} />
                   </div>
                 )
@@ -797,7 +844,7 @@ export function App() {
 
               if (tab.kind === 'objects') {
                 return (
-                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                  <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <ObjectsTabView
                       onDebug={(obj) => openDebugTab(conn, tab.database, obj.schema, obj.name)}
                       onNew={(kind) => openQueryTab(conn, tab.database, template(conn.engine, kind, tab.schema), { view: 'Yeni view', function: 'Yeni fonksiyon', procedure: 'Yeni prosedür' }[kind])}
@@ -823,7 +870,7 @@ export function App() {
 
               if (tab.kind === 'users') {
                 return (
-                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                  <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <UsersTabView key={`${conn.id}:${tab.database}`} connection={conn} database={tab.database} onToast={toast} />
                   </div>
                 )
@@ -831,7 +878,7 @@ export function App() {
 
               if (tab.kind === 'others') {
                 return (
-                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                  <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <OthersTabView
                       version={objectsVersion}
                       onMenu={(obj, x, y) => setTableMenuRequest({ conn, database: tab.database, obj, x, y })}
@@ -847,7 +894,7 @@ export function App() {
 
               if (tab.kind === 'redis') {
                 return (
-                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                  <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <RedisView connection={conn} database={tab.database} onToast={toast} />
                   </div>
                 )
@@ -855,7 +902,7 @@ export function App() {
 
               if (tab.kind === 'query') {
                 return (
-                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                  <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <QueryTabView
                       tabId={tab.id}
                       connection={conn}
@@ -885,7 +932,7 @@ export function App() {
 
               if (tab.kind === 'table') {
                 return (
-                  <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                  <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <TableTabView
                       connection={conn}
                       database={tab.database}
@@ -902,7 +949,7 @@ export function App() {
               }
 
               return (
-                <div key={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
+                <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                   <DiagramTabView
                     connection={conn}
                     database={tab.database}
@@ -1025,6 +1072,31 @@ export function App() {
             setSavedQueries((prev) => prev.filter((s) => s.id !== id))
           }}
         />
+      )}
+
+      {closing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade" style={{ background: 'rgba(3,6,12,0.65)', backdropFilter: 'blur(6px)' }}>
+          <div role="alertdialog" className="w-full max-w-[420px] rounded-2xl p-5 space-y-3 animate-pop text-[12.5px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
+            <h3 className="text-[15px] font-semibold">Sekme kapatılsın mı?</h3>
+            {closing.reasons.map((r) => (
+              <div key={r} style={{ color: 'var(--err)' }}>{r}</div>
+            ))}
+            <div className="flex justify-end gap-2">
+              <button type="button" autoFocus onClick={() => setClosing(null)} className="px-3.5 py-1.5 rounded-xl text-[12px] hover:bg-[var(--bg-hover)]">Vazgeç</button>
+              <button
+                type="button"
+                onClick={() => {
+                  removeTab(closing.id)
+                  setClosing(null)
+                }}
+                className="px-4 py-1.5 rounded-xl text-[12px] font-semibold text-white"
+                style={{ background: 'var(--err)' }}
+              >
+                Kapat
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {saveDialog && (

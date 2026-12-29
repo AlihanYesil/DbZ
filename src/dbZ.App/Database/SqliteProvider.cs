@@ -223,7 +223,9 @@ public sealed class SqliteProvider : IDatabaseProvider
         var result = new QueryResult { RequestId = requestId, StatementType = ReaderHelper.DetectStatementType(sql) };
         try
         {
-            await using var conn = await OpenAsync(profile, ct);
+            await using var lease = await QuerySessions.LeaseAsync(async () => await OpenAsync(profile, ct), ct);
+            var conn = (SqliteConnection)lease.Connection;
+            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.");
             using var reg = Interrupt(conn, ct);
             try
             {

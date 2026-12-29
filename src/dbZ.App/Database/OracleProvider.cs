@@ -289,7 +289,7 @@ public sealed class OracleProvider : IDatabaseProvider
             .ToList();
     }
 
-    private static readonly Regex PlSql = new(@"^\s*(?:(?:--[^\n]*\n|/\*[\s\S]*?\*/)\s*)*(BEGIN|DECLARE|CREATE\s+(OR\s+REPLACE\s+)?((NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE|TYPE))\b", RegexOptions.IgnoreCase);
+    private static readonly Regex PlSql = new(@"^\s*(?:(?:--[^\n]*\n|/\*[\s\S]*?\*/)\s*)*(BEGIN|DECLARE|CREATE\s+(OR\s+REPLACE\s+)?((NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE|TYPE))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>Oracle tek komutta sondaki ';' kabul etmez; PL/SQL bloğunda ise gerekir.</summary>
     private static string Prepare(string sql)
@@ -343,8 +343,31 @@ public sealed class OracleProvider : IDatabaseProvider
         var result = new QueryResult { RequestId = requestId, StatementType = ReaderHelper.DetectStatementType(sql) };
         try
         {
-            await using var conn = await OpenAsync(profile, ct);
+            await using var lease = await QuerySessions.LeaseAsync(async () => await OpenAsync(profile, ct), ct);
+            var conn = (OracleConnection)lease.Connection;
+            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem kayboldu.");
             var text = Prepare(sql);
+            // ODP.NET her komutu kendiliğinden onaylar; oturumda işlem açıkça başlatılır
+            if (lease.Persistent)
+            {
+                var plain = Regex.Replace(sql, @"--[^\n]*|/\*[\s\S]*?\*/", " ").Trim().TrimEnd(';').Trim();
+                var begin = Regex.IsMatch(plain, @"^(BEGIN\s+(TRANSACTION|WORK)|START\s+TRANSACTION|SET\s+TRANSACTION\b[\s\S]*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                var end = Regex.Match(plain, @"^(COMMIT|ROLLBACK)(\s+WORK)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                if (begin || (end.Success && lease.Transaction != null))
+                {
+                    if (begin) lease.Transaction ??= conn.BeginTransaction();
+                    else
+                    {
+                        if (end.Groups[1].Value.Equals("COMMIT", StringComparison.OrdinalIgnoreCase)) lease.Transaction!.Commit();
+                        else lease.Transaction!.Rollback();
+                        lease.Transaction.Dispose();
+                        lease.Transaction = null;
+                    }
+                    result.ElapsedMs = sw.ElapsedMilliseconds;
+                    result.Messages.Add(begin ? "İşlem başladı" : "İşlem bitti");
+                    return result;
+                }
+            }
             await using var cmd = Command(conn, text);
             cmd.BindByName = false;
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
@@ -373,7 +396,7 @@ public sealed class OracleProvider : IDatabaseProvider
             }
 
             // Derleme hatası komutu başarısız saymaz; ayrıca sorulur
-            var created = Regex.Match(text, @"CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE\s+BODY|PACKAGE|TYPE)\s+(?:""?([\w$#]+)""?\.)?""?([\w$#]+)""?", RegexOptions.IgnoreCase);
+            var created = Regex.Match(text, @"CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(FUNCTION|PROCEDURE|TRIGGER|PACKAGE\s+BODY|PACKAGE|TYPE)\s+(?:""?([\w$#]+)""?\.)?""?([\w$#]+)""?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (created.Success && PlSql.IsMatch(text))
             {
                 var errors = await ReadAsync(conn, ct, "SELECT line, position, text FROM all_errors WHERE owner = NVL(:o, USER) AND name = :n AND attribute = 'ERROR' ORDER BY sequence",

@@ -8,7 +8,7 @@ export interface QueryParam {
 }
 
 /** Yorum, string, tırnaklı ad ve $$ gövdeleri aynı uzunlukta boşluğa çevrilir. */
-const mask = (sql: string) =>
+export const mask = (sql: string) =>
   sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[(?:[^\]]|\]\])*\]|(\$[A-Za-z0-9_]*\$)[\s\S]*?\1/g, (m) => m.replace(/[^\n]/g, ' '))
 
 /** Yordam tanımlarında ":new", "label:" gibi yazımlar parametre değildir. */

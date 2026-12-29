@@ -38,7 +38,7 @@ public sealed class MongoProvider : IDatabaseProvider
         }
         if (!string.IsNullOrEmpty(p.Username))
             {
-            var source = Regex.Match(p.Host, @"[?&]authSource=([^&]+)", RegexOptions.IgnoreCase);
+            var source = Regex.Match(p.Host, @"[?&]authSource=([^&]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             settings.Credential = MongoCredential.CreateCredential(source.Success ? Uri.UnescapeDataString(source.Groups[1].Value) : "admin", p.Username, p.Password ?? "");
         }
         settings.ServerSelectionTimeout = TimeSpan.FromSeconds(8);

@@ -215,6 +215,8 @@ export type WorkspaceTab =
       connectionId: string
       database: string
       sql: string
+      /** sekme açılırkenki metin: değişmediyse kapatırken sorulmaz */
+      openedSql?: string
       dirty?: boolean
       savedQueryId?: string
     }
