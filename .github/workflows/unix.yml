@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   paket:
+    # sürüm commit'inde aynı paketleri etiketin akışı derler; ikisi birden Mac sırasını tıkamasın
+    if: github.ref_type == 'tag' || !startsWith(github.event.head_commit.message, 'Sürüm ')
     strategy:
       fail-fast: false
       matrix:
