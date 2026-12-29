@@ -45,7 +45,7 @@ import {
   SchemaInfo,
 } from '../types/db'
 import { rpc } from '../lib/rpc'
-import { fullTools, buildSelectSql, formatNumber } from '../lib/utils'
+import { fullTools, routineCall, buildSelectSql, formatNumber } from '../lib/utils'
 import { EngineBadge } from './EngineBadge'
 import { dbQuery } from '../lib/dbQuery'
 import { quoteIdent } from '../lib/utils'
@@ -826,26 +826,12 @@ export function ExplorerSidebar({
                                                 obj={o}
                                                 icon={<FileCode2 size={11.5} style={{ color: 'var(--warn)' }} />}
                                                 onClick={() => {
-                                                  const callSql =
-                                                    conn.engine === 'oracle'
-                                                      ? `BEGIN\n  "${o.schema}"."${o.name}"();\nEND;`
-                                                      : conn.engine === 'mssql'
-                                                      ? `EXEC [${o.schema}].[${o.name}];`
-                                                      : conn.engine === 'mysql'
-                                                      ? `CALL \`${o.name}\`();`
-                                                      : `CALL "${o.schema}".${o.name};`
+                                                  const callSql = routineCall(conn.engine, o.schema, o.name, 'procedure')
                                                   onOpenQuery(conn, db.name, callSql, o.name)
                                                 }}
                                                 onContextMenu={(e) => {
                                                   e.preventDefault()
-                                                  const callSql =
-                                                    conn.engine === 'oracle'
-                                                      ? `BEGIN\n  "${o.schema}"."${o.name}"();\nEND;`
-                                                      : conn.engine === 'mssql'
-                                                      ? `EXEC [${o.schema}].[${o.name}];`
-                                                      : conn.engine === 'mysql'
-                                                      ? `CALL \`${o.name}\`();`
-                                                      : `CALL "${o.schema}".${o.name};`
+                                                  const callSql = routineCall(conn.engine, o.schema, o.name, 'procedure')
                                                   setCtxMenu({
                                                     x: e.clientX,
                                                     y: e.clientY,
@@ -883,14 +869,7 @@ export function ExplorerSidebar({
                                                 obj={o}
                                                 icon={<FunctionSquare size={11.5} style={{ color: 'var(--ok)' }} />}
                                                 onClick={() => {
-                                                  const fnSql =
-                                                    conn.engine === 'oracle'
-                                                      ? `SELECT "${o.schema}"."${o.name}"() FROM dual;`
-                                                      : conn.engine === 'mssql'
-                                                      ? `SELECT [${o.schema}].[${o.name}]();`
-                                                      : conn.engine === 'mysql'
-                                                      ? `SELECT \`${o.name}\`();`
-                                                      : `SELECT "${o.schema}".${o.name};`
+                                                  const fnSql = routineCall(conn.engine, o.schema, o.name, 'function')
                                                   onOpenQuery(conn, db.name, fnSql, o.name)
                                                 }}
                                                 onContextMenu={(e) => {

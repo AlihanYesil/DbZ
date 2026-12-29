@@ -46,6 +46,23 @@ export function quoteIdent(ident: string, engine: DbEngine): string {
   return `"${ident.replace(/"/g, '""')}"`
 }
 
+/** Ağaçtaki fonksiyon / prosedür için hazır çağrı. PostgreSQL adı imzasıyla gelir: "topla(n integer)". */
+export function routineCall(engine: DbEngine, schema: string, name: string, kind: 'function' | 'procedure'): string {
+  let bare = name
+  let args = ''
+  const signature = engine === 'postgres' ? name.match(/^([^(]*)\((.*)\)$/s) : null
+  if (signature) {
+    bare = signature[1]
+    // parametreler yorum olarak durur; değerleri kullanıcı yazar
+    args = signature[2] ? `/* ${signature[2].replace(/\*\//g, '')} */` : ''
+  }
+  const full = engine === 'mysql' ? quoteIdent(bare, engine) : `${quoteIdent(schema, engine)}.${quoteIdent(bare, engine)}`
+  if (kind === 'function') return `SELECT ${full}(${args})${engine === 'oracle' ? ' FROM dual' : ''};`
+  if (engine === 'oracle') return `BEGIN\n  ${full}();\nEND;`
+  if (engine === 'mssql') return `EXEC ${full};`
+  return `CALL ${full}(${args});`
+}
+
 export function buildSelectSql(
   engine: DbEngine,
   schema: string,

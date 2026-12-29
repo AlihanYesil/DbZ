@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { planRequest } from '../src/lib/plan.ts'
+import { routineCall } from '../src/lib/utils.ts'
 
 test('plan: sorguyu çalıştıracak hiçbir biçim üretilmez', () => {
   assert.deepEqual(planRequest('postgres', 'delete from t;'), { sql: 'EXPLAIN (FORMAT TEXT)\ndelete from t' })
@@ -20,4 +21,12 @@ test('plan: sorguyu çalıştıracak hiçbir biçim üretilmez', () => {
   }
   // SQL Server: koruma sunucudadır (SHOWPLAN), metin değiştirilmez
   assert.deepEqual(planRequest('mssql', ' delete from t; delete from u '), { sql: 'delete from t; delete from u' })
+})
+
+test('ağaçtan açılan çağrı sorgusu imzayı ada katmaz', () => {
+  assert.equal(routineCall('postgres', 'public', 'topla(n integer)', 'function'), 'SELECT "public"."topla"(/* n integer */);')
+  assert.equal(routineCall('postgres', 'public', 'temizle()', 'procedure'), 'CALL "public"."temizle"();')
+  assert.equal(routineCall('mssql', 'dbo', 'p', 'procedure'), 'EXEC [dbo].[p];')
+  assert.equal(routineCall('mysql', 'db', 'f', 'function'), 'SELECT `f`();')
+  assert.equal(routineCall('oracle', 'OKUL', 'P', 'procedure'), 'BEGIN\n  "OKUL"."P"();\nEND;')
 })
