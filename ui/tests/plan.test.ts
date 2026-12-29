@@ -4,9 +4,12 @@ import { planRequest } from '../src/lib/plan.ts'
 import { callSql, dropSql, renameDefinition } from '../src/lib/routines.ts'
 import { splitSqlStatements } from '../src/lib/sqlStatements.ts'
 import { routineCall } from '../src/lib/utils.ts'
+import { applyParams, findParams } from '../src/lib/params.ts'
+import { parsePlan } from '../src/lib/planTree.ts'
+import { createStatements, normalize, requalify, sortByUse } from '../src/lib/syncObjects.ts'
 
 test('plan: sorguyu çalıştıracak hiçbir biçim üretilmez', () => {
-  assert.deepEqual(planRequest('postgres', 'delete from t;'), { sql: 'EXPLAIN (FORMAT TEXT)\ndelete from t' })
+  assert.deepEqual(planRequest('postgres', 'delete from t;'), { sql: 'EXPLAIN (FORMAT JSON)\ndelete from t' })
   for (const engine of ['postgres', 'mysql', 'sqlite'] as const) {
     for (const sql of [
       'select 1; delete from t',
@@ -51,4 +54,36 @@ test('yordam tanımı gövdesindeki noktalı virgülden bölünmez', () => {
   assert.equal(splitSqlStatements('CREATE OR ALTER PROC p AS BEGIN SELECT 1; SELECT 2; END\nGO\nSELECT 3;', 'mssql').length, 2)
   assert.equal(splitSqlStatements('DROP PROCEDURE IF EXISTS p;\nCREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END;', 'mysql').length, 2)
   assert.equal(splitSqlStatements('SELECT 1; SELECT 2;', 'mysql').length, 2)
+})
+
+test('parametreler: string, yorum, ::tür, := ve yordam tanımı parametre sayılmaz', () => {
+  const sql = "select :id, ':yok', x::text, y := 1 -- :yok\nfrom t where a = :ad and b = :id"
+  assert.deepEqual(findParams([sql], 'postgres'), ['id', 'ad'])
+  assert.deepEqual(findParams(['create trigger tr before insert on t for each row begin select :x; end'], 'oracle'), [])
+  assert.equal(
+    applyParams('select :id, :ad, :bos', 'postgres', { id: { value: '5', kind: 'auto' }, ad: { value: "O'Neil", kind: 'auto' }, bos: { value: '', kind: 'null' } }),
+    "select 5, 'O''Neil', NULL"
+  )
+  assert.equal(applyParams('select :k', 'mysql', { k: { value: '007', kind: 'auto' } }), "select '007'")
+})
+
+test('görsel plan: PostgreSQL JSON ve SQLite satırları ağaca dönüşür', () => {
+  const json = JSON.stringify([{ Plan: { 'Node Type': 'Sort', 'Total Cost': 10, 'Plan Rows': 3, Plans: [{ 'Node Type': 'Seq Scan', 'Relation Name': 't', 'Total Cost': 6 }] } }])
+  const pg = parsePlan('postgres', ['QUERY PLAN'], [[json]])!
+  assert.equal(pg.title, 'Sort')
+  assert.equal(pg.children[0].scan, true)
+  const lite = parsePlan('sqlite', ['id', 'parent', 'notused', 'detail'], [[2, 0, 0, 'SCAN t'], [3, 2, 0, 'SEARCH u USING INDEX i']])!
+  assert.equal(lite.title, 'SCAN t')
+  assert.equal(lite.children[0].title, 'SEARCH u USING INDEX i')
+})
+
+test('nesne eşitleme: şema değişimi, karşılaştırma ve bağımlılık sırası', () => {
+  assert.equal(requalify('postgres', "select 'a.x', a.t.id from a.t, ba.t", 'a', 'b'), "select 'a.x', \"b\".t.id from \"b\".t, ba.t")
+  const v = (schema: string) => ({ engine: 'mssql' as const, kind: 'view' as const, schema, name: 'v' })
+  assert.equal(normalize(v('a'), 'CREATE OR ALTER VIEW v AS\n select * from a.t;'), normalize(v('b'), 'CREATE   VIEW [b].[v] AS select * from [b].t'))
+  const item = (kind: 'view' | 'function', name: string, def: string) => ({ ref: { engine: 'postgres' as const, kind, schema: 'a', name }, key: name, defs: [def] })
+  const top = item('view', 'ust', 'CREATE OR REPLACE VIEW "a"."ust" AS select * from alt')
+  const base = item('view', 'alt', 'CREATE OR REPLACE VIEW "a"."alt" AS select 1')
+  assert.deepEqual(sortByUse([top, base]).map((i) => i.ref.name), ['alt', 'ust'])
+  assert.deepEqual(createStatements(base, 'a', 'b', false), ['CREATE OR REPLACE VIEW "b"."alt" AS select 1'])
 })

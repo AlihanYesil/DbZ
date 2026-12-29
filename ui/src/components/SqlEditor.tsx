@@ -21,8 +21,9 @@ import {
   foldGutter,
 } from '@codemirror/language'
 import { sql, PostgreSQL, MSSQL, PLSQL, MySQL, SQLite } from '@codemirror/lang-sql'
-import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, CompletionContext } from '@codemirror/autocomplete'
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search'
+import { loadSnippets } from '../lib/snippets'
 import { tags as t } from '@lezer/highlight'
 import { Play, ListOrdered, Sparkles, MessageSquare, CheckSquare } from 'lucide-react'
 import { CompletionItem, DbEngine } from '../types/db'
@@ -91,6 +92,12 @@ const activeStmtField = StateField.define<DecorationSet>({
   },
   provide: (f) => EditorView.decorations.from(f),
 })
+
+function snippetSource(context: CompletionContext) {
+  const word = context.matchBefore(/[\p{L}\w]+/u)
+  if (!word) return null
+  return { from: word.from, options: loadSnippets().map((s) => ({ label: s.name, apply: s.sql, type: 'text', detail: 'parçacık' })) }
+}
 
 interface SqlEditorProps {
   value: string
@@ -213,6 +220,8 @@ export function SqlEditor({
         bracketMatching(),
         closeBrackets(),
         autocompletion({ activateOnTyping: true }),
+        // kullanıcının parçacıkları da tamamlama listesine girer
+        EditorState.languageData.of(() => [{ autocomplete: snippetSource }]),
         highlightActiveLine(),
         highlightSelectionMatches(),
         activeStmtField,

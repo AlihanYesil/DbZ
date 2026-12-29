@@ -121,7 +121,7 @@ export function dropSql(ref: ObjectRef): string {
 }
 
 /** Metindeki yorum ve string'leri boşlukla kapatır (uzunluk değişmez), arama koda bakar. */
-const mask = (sql: string) => sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'/g, (m) => m.replace(/[^\n]/g, ' '))
+export const mask = (sql: string) => sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'/g, (m) => m.replace(/[^\n]/g, ' '))
 
 const PART = '(?:"(?:[^"]|"")*"|\\[(?:[^\\]]|\\]\\])*\\]|`(?:[^`]|``)*`|[^\\s(."`\\[;]+)'
 const HEADER = new RegExp(`\\b(FUNCTION|PROCEDURE|PROC|VIEW|TRIGGER|PACKAGE\\s+BODY|PACKAGE|SEQUENCE)(\\s+)(${PART}(?:\\s*\\.\\s*${PART})*)`, 'i')

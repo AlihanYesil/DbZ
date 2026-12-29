@@ -1,7 +1,7 @@
 import { BarChart3 } from 'lucide-react'
 import { ResultChart } from './ResultChart'
 import type { DbEngine } from '../types/db'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { format as formatSql } from 'sql-formatter'
 import {
   Bookmark,
@@ -20,6 +20,7 @@ import {
   Table2,
   Braces,
   Zap,
+  X,
   Code2,
   LayoutGrid,
   ChevronDown,
@@ -34,6 +35,11 @@ import {
 import { rpc } from '../lib/rpc'
 import { splitSqlStatements } from '../lib/sqlStatements'
 import { planRequest } from '../lib/plan'
+import { parsePlan } from '../lib/planTree'
+import { applyParams, findParams, QueryParam } from '../lib/params'
+import { deleteSnippet, loadSnippets, saveSnippet } from '../lib/snippets'
+import { PlanView } from './PlanView'
+import { ParamsDialog } from './ParamsDialog'
 import { fullTools, toCsv, toInsertSql, toJson } from '../lib/utils'
 import { SqlEditor, EditorSelectionMeta } from './SqlEditor'
 import { QueryBuilder } from './QueryBuilder'
@@ -66,6 +72,8 @@ interface NamedResult {
   sql: string
   database: string
   connectionId: string
+  /** yürütme planı sonucu */
+  plan?: boolean
 }
 
 function getTemplates(engine: DbEngine) {
@@ -145,7 +153,7 @@ export function QueryTabView({
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<NamedResult[]>([])
   const [activeResultIdx, setActiveResultIdx] = useState(0)
-  const [resultView, setResultView] = useState<'grid' | 'messages' | 'json' | 'chart'>('grid')
+  const [resultView, setResultView] = useState<'grid' | 'messages' | 'json' | 'chart' | 'plan'>('grid')
   const [maxRows, setMaxRows] = useState(1000)
   const [searchQuery, setSearchQuery] = useState('')
   const [splitPct, setSplitPct] = useState(40)
@@ -156,6 +164,11 @@ export function QueryTabView({
   const [showExport, setShowExport] = useState(false)
   const [showExcel, setShowExcel] = useState(false)
   const [showTemplates, setShowTemplates] = useState(false)
+  const [snippets, setSnippets] = useState(loadSnippets)
+  // parçacık adı yazılırken dolu
+  const [snippetName, setSnippetName] = useState<string | null>(null)
+  const [asking, setAsking] = useState<{ names: string[]; statements: string[]; label: string; method: 'query.execute' | 'query.plan' } | null>(null)
+  const paramValues = useRef<Record<string, QueryParam>>({})
   const [selMeta, setSelMeta] = useState<EditorSelectionMeta>({
     selectedText: '',
     selectionLength: 0,
@@ -207,7 +220,14 @@ export function QueryTabView({
     else onToast('error', 'Kaydedildi ama sonuç yenilenemedi', res.error ?? undefined)
   }
 
-  const runStatements = async (statements: string[], labelPrefix: string, method: 'query.execute' | 'query.plan' = 'query.execute') => {
+  // ":ad" parametresi olan sorguda önce değerler sorulur
+  const runStatements = (statements: string[], labelPrefix: string, method: 'query.execute' | 'query.plan' = 'query.execute') => {
+    const names = findParams(statements, connection.engine)
+    if (names.length) setAsking({ names, statements, label: labelPrefix, method })
+    else void execute(statements, labelPrefix, method)
+  }
+
+  const execute = async (statements: string[], labelPrefix: string, method: 'query.execute' | 'query.plan') => {
     const cleaned = statements.map((s) => s.trim()).filter(Boolean)
     if (cleaned.length === 0 || running) return
     // yeni sonuç eskisinin yerini alır; kaydedilmemiş değişiklik sessizce kaybolmasın
@@ -241,6 +261,7 @@ export function QueryTabView({
           collected.push({
             ...context,
             sql: method === 'query.plan' ? `SHOWPLAN ${stmt}` : stmt,
+            plan: labelPrefix === 'Plan',
             id: reqId,
             label: cleaned.length === 1 ? labelPrefix : `Sonuç ${i + 1}`,
             sqlSnippet: stmt.replace(/\s+/g, ' ').slice(0, 120),
@@ -250,7 +271,7 @@ export function QueryTabView({
           if (i === 0) {
             setActiveResultIdx(0)
             if (!res.ok) setResultView('messages')
-            else if (res.columns.length > 0) setResultView('grid')
+            else if (res.columns.length > 0) setResultView(labelPrefix === 'Plan' ? 'plan' : 'grid')
             else setResultView('messages')
           }
           if (!res.ok && res.cancelled) break
@@ -299,12 +320,12 @@ export function QueryTabView({
   const handleEditorExecute = (sqlText: string, execMode: 'selected' | 'current' | 'all') => {
     if (execMode === 'all') {
       const list = splitSqlStatements(sqlText, connection.engine).map((s) => s.text)
-      void runStatements(list.length > 0 ? list : [sqlText], 'Sonuç')
+      runStatements(list.length > 0 ? list : [sqlText], 'Sonuç')
     } else if (execMode === 'selected') {
       const list = splitSqlStatements(sqlText, connection.engine).map((s) => s.text)
-      void runStatements(list.length > 0 ? list : [sqlText], 'Seçili Sonuç')
+      runStatements(list.length > 0 ? list : [sqlText], 'Seçili Sonuç')
     } else {
-      void runStatements([sqlText], 'Sonuç')
+      runStatements([sqlText], 'Sonuç')
     }
   }
 
@@ -382,7 +403,7 @@ export function QueryTabView({
       onToast('error', 'Plan alınamadı', plan.error)
       return
     }
-    void runStatements([plan.sql], 'Plan', connection.engine === 'mssql' ? 'query.plan' : 'query.execute')
+    runStatements([plan.sql], 'Plan', connection.engine === 'mssql' ? 'query.plan' : 'query.execute')
   }
 
   const handleExport = async (kind: 'csv' | 'json' | 'sql') => {
@@ -410,6 +431,21 @@ export function QueryTabView({
     } catch (e) {
       onToast('error', 'Dışa aktarma hatası', (e as Error).message)
     }
+  }
+
+  const planTree = useMemo(
+    () => (activeNamed?.plan && result?.ok ? parsePlan(connection.engine, result.columns.map((c) => c.name), result.rows) : null),
+    [activeNamed, result, connection.engine]
+  )
+
+  const storeSnippet = () => {
+    const name = snippetName?.trim()
+    const body = (selMeta.selectionLength > 0 ? selMeta.selectedText : sql).trim()
+    if (!name) return
+    if (!body) return onToast('error', 'Kaydedilecek kod yok')
+    setSnippets(saveSnippet({ name, sql: body }))
+    setSnippetName(null)
+    onToast('success', 'Parçacık kaydedildi', name)
   }
 
   const insertTemplate = (tplSql: string) => {
@@ -545,7 +581,7 @@ export function QueryTabView({
                 </button>
                 {showTemplates && (
                   <div
-                    className="absolute left-0 top-full mt-1 w-48 rounded-xl p-1 z-40 animate-pop"
+                    className="absolute left-0 top-full mt-1 w-64 max-h-[60vh] overflow-auto rounded-xl p-1 z-40 animate-pop"
                     style={{ background: 'var(--bg-elevated)', boxShadow: 'var(--shadow-md)' }}
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -559,6 +595,37 @@ export function QueryTabView({
                         {tpl.label}
                       </button>
                     ))}
+                    <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+                    <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase" style={{ color: 'var(--text-dim)' }}>Parçacıklarım</div>
+                    {snippets.map((s) => (
+                      <div key={s.name} className="flex items-center rounded-lg hover:bg-[var(--bg-hover)]">
+                        <button type="button" onClick={() => insertTemplate(s.sql)} title={s.sql} className="flex-1 min-w-0 truncate text-left px-2.5 py-1.5 text-[12px]">
+                          {s.name}
+                        </button>
+                        <button type="button" title={`${s.name} parçacığını sil`} onClick={() => setSnippets(deleteSnippet(s.name))} className="px-2 py-1.5 opacity-50 hover:opacity-100">
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ))}
+                    {snippetName === null ? (
+                      <button type="button" onClick={() => setSnippetName('')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]" style={{ color: 'var(--accent)' }}>
+                        + {hasSelection ? 'Seçimi' : 'Sorguyu'} parçacık olarak kaydet…
+                      </button>
+                    ) : (
+                      <input
+                        autoFocus
+                        aria-label="Parçacık adı"
+                        placeholder="Ad yazıp Enter"
+                        className="w-full px-2.5 py-1.5 rounded-lg text-[12px] outline-none border"
+                        style={{ background: 'var(--bg-editor)', borderColor: 'var(--accent)' }}
+                        value={snippetName}
+                        onChange={(e) => setSnippetName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') storeSnippet()
+                          else if (e.key === 'Escape') setSnippetName(null)
+                        }}
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -669,7 +736,7 @@ export function QueryTabView({
               engine={connection.engine}
               completions={completions}
               onRunSql={(generated) => {
-                void runStatements([generated], 'Oluşturucu')
+                runStatements([generated], 'Oluşturucu')
               }}
               onSendToEditor={(generated) => {
                 onSqlChange(sql.trim() ? `${sql.trimEnd()}\n\n${generated}` : generated)
@@ -767,6 +834,9 @@ export function QueryTabView({
               label="Mesajlar"
               errorDot={Boolean(result && !result.ok)}
             />
+            {planTree ? (
+              <SubTabBtn active={resultView === 'plan'} onClick={() => setResultView('plan')} icon={<Zap size={12.5} />} label="Görsel plan" />
+            ) : null}
             {result?.columns.length ? (
               <SubTabBtn
                 active={resultView === 'chart'}
@@ -892,7 +962,9 @@ export function QueryTabView({
                 Kod yazmadan sorgu hazırlamak için üstteki <strong>Sorgu Oluşturucu</strong> sekmesine geçin.
               </div>
             </div>
-          ) : result && resultView === 'grid' && result.columns.length > 0 ? (
+          ) : resultView === 'plan' && planTree ? (
+            <PlanView plan={planTree} />
+          ) : result && (resultView === 'grid' || resultView === 'plan') && result.columns.length > 0 ? (
             (() => {
               const named = activeNamed!
               const state = targets[named.id]
@@ -977,6 +1049,18 @@ export function QueryTabView({
           ) : null}
         </div>
       </div>
+      {asking && (
+        <ParamsDialog
+          names={asking.names}
+          initial={paramValues.current}
+          onClose={() => setAsking(null)}
+          onRun={(values) => {
+            Object.assign(paramValues.current, values)
+            setAsking(null)
+            void execute(asking.statements.map((s) => applyParams(s, connection.engine, values)), asking.label, asking.method)
+          }}
+        />
+      )}
       {showExcel && result && (
         <ExcelExportModal name="sorgu_sonucu" page={result} onClose={() => setShowExcel(false)} onToast={onToast} />
       )}

@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { KeyRound, LayoutGrid, Link2, Loader2, Minus, Plus, RefreshCw, Table2 } from 'lucide-react'
+import { FileCode2, ImageDown, KeyRound, LayoutGrid, Link2, Loader2, Minus, PencilRuler, Plus, RefreshCw, Table2, TableProperties } from 'lucide-react'
 import { ConnectionProfile, SchemaDiagram } from '../types/db'
 import { rpc } from '../lib/rpc'
+import { dbQuery } from '../lib/dbQuery'
+import { addForeignKeySql, CARD_W, diagramSvg, dropForeignKeySql, HEADER_H, Link, linkPath, modelSql, ROW_H, svgToPng } from '../lib/model'
+import { saveBinary } from '../lib/saveFile'
+import { TableRef } from '../lib/tableOps'
+import { fullTools } from '../lib/utils'
+import { TableDesigner } from './TableDialogs'
 
 interface DiagramTabViewProps {
   connection: ConnectionProfile
@@ -11,9 +17,8 @@ interface DiagramTabViewProps {
   onToast: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void
 }
 
-const CARD_W = 240
-const HEADER_H = 34
-const ROW_H = 22
+const TOOL = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] hover:bg-[var(--bg-hover)]'
+const TOOL_STYLE = { color: 'var(--text-secondary)' }
 
 export function DiagramTabView({ connection, database, schema, onOpenTable, onToast }: DiagramTabViewProps) {
   const [diagram, setDiagram] = useState<SchemaDiagram | null>(null)
@@ -24,7 +29,20 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
   const dragRef = useRef<{ name: string; startX: number; startY: number; origX: number; origY: number } | null>(null)
   const panRef = useRef<{ el: HTMLElement; startX: number; startY: number; left: number; top: number } | null>(null)
 
-  const layoutTables = (d: SchemaDiagram) => {
+  // tasarlanan tablo, silinecek / eklenecek ilişki
+  const [design, setDesign] = useState<{ table: TableRef; isNew: boolean } | null>(null)
+  const [confirm, setConfirm] = useState<{ title: string; sql: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  // sütundan sütuna sürüklenen yeni ilişki
+  const [linking, setLinking] = useState<{ table: string; column: string; x1: number; y1: number; x: number; y: number } | null>(null)
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const engine = connection.engine
+  const editable = fullTools(engine)
+  // SQLite var olan tabloya ilişki ekleyip çıkaramaz
+  const linkable = editable && engine !== 'sqlite'
+  const layoutKey = `dbz_model:${connection.id}:${database}:${schema}`
+
+  const layoutTables = (d: SchemaDiagram, keep = false) => {
     const cols = Math.max(2, Math.ceil(Math.sqrt(d.tables.length)))
     const pos: Record<string, { x: number; y: number }> = {}
     let curY = 48
@@ -39,6 +57,14 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
       rowMaxH = Math.max(rowMaxH, h)
       pos[t.name] = { x: 48 + col * (CARD_W + 76), y: curY }
     })
+    let saved: Record<string, { x: number; y: number }> = {}
+    try {
+      if (keep) saved = JSON.parse(localStorage.getItem(layoutKey) || '{}')
+      else localStorage.removeItem(layoutKey)
+    } catch {
+      // bozuk kayıt: otomatik yerleşim
+    }
+    for (const t of d.tables) if (saved[t.name]) pos[t.name] = saved[t.name]
     setPositions(pos)
   }
 
@@ -51,7 +77,7 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
         schema,
       })
       setDiagram(d)
-      layoutTables(d)
+      layoutTables(d, true)
     } catch (e) {
       onToast('error', 'ER diyagramı yüklenemedi', (e as Error).message)
     } finally {
@@ -82,6 +108,13 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
       }))
     }
     const onUp = () => {
+      // elle taşınan yerleşim saklanır
+      if (dragRef.current) {
+        setPositions((prev) => {
+          localStorage.setItem(layoutKey, JSON.stringify(prev))
+          return prev
+        })
+      }
       dragRef.current = null
       panRef.current = null
     }
@@ -91,7 +124,59 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
     }
-  }, [zoom])
+  }, [zoom, layoutKey])
+
+  useEffect(() => {
+    if (!linking) return
+    const point = (e: MouseEvent) => {
+      const box = canvasRef.current!.getBoundingClientRect()
+      return { x: (e.clientX - box.left) / zoom, y: (e.clientY - box.top) / zoom }
+    }
+    const onMove = (e: MouseEvent) => setLinking((l) => l && { ...l, ...point(e) })
+    const onUp = (e: MouseEvent) => {
+      setLinking(null)
+      const row = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-column]')
+      if (!row) return
+      const link: Link = { fromTable: linking.table, fromColumn: linking.column, toTable: row.dataset.table!, toColumn: row.dataset.column! }
+      if (link.fromTable === link.toTable && link.fromColumn === link.toColumn) return
+      setConfirm({ title: `${link.fromTable}.${link.fromColumn} → ${link.toTable}.${link.toColumn} ilişkisi eklensin mi?`, sql: addForeignKeySql(engine, schema, link) })
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linking?.table, linking?.column, zoom])
+
+  const applySql = async () => {
+    setBusy(true)
+    try {
+      await dbQuery(connection.id, database, confirm!.sql)
+      onToast('success', 'İlişki güncellendi')
+      setConfirm(null)
+      await load()
+    } catch (e) {
+      onToast('error', 'Uygulanamadı', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportModel = async (kind: 'svg' | 'png' | 'sql') => {
+    if (!diagram) return
+    try {
+      const saved = await saveBinary(`${schema}-model.${kind}`, kind === 'sql' ? 'SQL betiği' : kind === 'svg' ? 'SVG resmi' : 'PNG resmi', `.${kind}`, async () => {
+        if (kind === 'sql') return new TextEncoder().encode(await modelSql(connection, database, schema, diagram.tables.map((t) => t.name)))
+        const { svg, width, height } = diagramSvg(diagram, positions)
+        return kind === 'svg' ? new TextEncoder().encode(svg) : svgToPng(svg, width, height)
+      })
+      if (saved) onToast('success', `${saved} kaydedildi`)
+    } catch (e) {
+      onToast('error', 'Dışa aktarılamadı', (e as Error).message)
+    }
+  }
 
   const canvasSize = useMemo(() => {
     let maxX = 1200
@@ -110,35 +195,30 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
   const renderLines = () => {
     if (!diagram) return null
     return diagram.relations.map((rel) => {
-      const fromPos = positions[rel.fromTable]
-      const toPos = positions[rel.toTable]
-      const fromTbl = diagram.tables.find((t) => t.name === rel.fromTable)
-      const toTbl = diagram.tables.find((t) => t.name === rel.toTable)
-      if (!fromPos || !toPos || !fromTbl || !toTbl) return null
-
-      const fromIdx = Math.min(13, Math.max(0, fromTbl.columns.findIndex((c) => c.name === rel.fromColumn)))
-      const toIdx = Math.min(13, Math.max(0, toTbl.columns.findIndex((c) => c.name === rel.toColumn)))
-      const y1 = fromPos.y + HEADER_H + fromIdx * ROW_H + ROW_H / 2 + 4
-      const y2 = toPos.y + HEADER_H + toIdx * ROW_H + ROW_H / 2 + 4
-
-      const rightToLeft = fromPos.x > toPos.x
-      const x1 = rightToLeft ? fromPos.x : fromPos.x + CARD_W
-      const x2 = rightToLeft ? toPos.x + CARD_W : toPos.x
-      const dx = Math.max(50, Math.abs(x2 - x1) * 0.45)
-      const cp1 = rightToLeft ? x1 - dx : x1 + dx
-      const cp2 = rightToLeft ? x2 + dx : x2 - dx
+      const path = linkPath(diagram, positions, rel)
+      if (!path) return null
       const active = hoveredTable === rel.fromTable || hoveredTable === rel.toTable
 
       return (
-        <g key={`${rel.name}_${rel.fromColumn}`}>
-          <path
-            d={`M ${x1} ${y1} C ${cp1} ${y1}, ${cp2} ${y2}, ${x2} ${y2}`}
-            fill="none"
-            stroke={active ? 'var(--accent)' : 'rgba(148,163,184,0.35)'}
-            strokeWidth={active ? 2.2 : 1.4}
-          />
-          <circle cx={x1} cy={y1} r={3} fill={active ? 'var(--accent)' : 'var(--pg)'} />
-          <circle cx={x2} cy={y2} r={3} fill={active ? 'var(--accent)' : 'var(--warn)'} />
+        <g key={`${rel.fromTable}_${rel.name}_${rel.fromColumn}`}>
+          <path d={path.d} fill="none" stroke={active ? 'var(--accent)' : 'rgba(148,163,184,0.35)'} strokeWidth={active ? 2.2 : 1.4} />
+          <circle cx={path.x1} cy={path.y1} r={3} fill={active ? 'var(--accent)' : 'var(--pg)'} />
+          <circle cx={path.x2} cy={path.y2} r={3} fill={active ? 'var(--accent)' : 'var(--warn)'} />
+          {linkable && (
+            // tıklaması kolay olsun diye görünmez kalın çizgi
+            <path
+              data-relation={rel.name}
+              d={path.d}
+              fill="none"
+              stroke="transparent"
+              strokeWidth={12}
+              style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => setConfirm({ title: `"${rel.name}" ilişkisi silinsin mi?`, sql: dropForeignKeySql(engine, schema, rel.fromTable, rel.name) })}
+            >
+              <title>{rel.name} — silmek için tıkla</title>
+            </path>
+          )}
         </g>
       )
     })
@@ -159,6 +239,22 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
           )}
         </div>
         <div className="flex items-center gap-1">
+          {editable && (
+            <button type="button" onClick={() => setDesign({ table: { conn: connection, database, schema, name: '' }, isNew: true })} className={TOOL} style={TOOL_STYLE}>
+              <TableProperties size={13} /> Yeni Tablo
+            </button>
+          )}
+          <button type="button" onClick={() => void exportModel('png')} className={TOOL} style={TOOL_STYLE} title="Modeli PNG resmi olarak kaydet">
+            <ImageDown size={13} /> PNG
+          </button>
+          <button type="button" onClick={() => void exportModel('svg')} className={TOOL} style={TOOL_STYLE} title="Modeli SVG olarak kaydet">
+            <ImageDown size={13} /> SVG
+          </button>
+          {editable && (
+            <button type="button" onClick={() => void exportModel('sql')} className={TOOL} style={TOOL_STYLE} title="Tabloları oluşturan SQL betiğini kaydet">
+              <FileCode2 size={13} /> SQL
+            </button>
+          )}
           <button type="button" onClick={() => diagram && layoutTables(diagram)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] hover:bg-[var(--bg-hover)]" style={{ color: 'var(--text-secondary)' }}>
             <LayoutGrid size={13} /> Otomatik Düzenle
           </button>
@@ -192,9 +288,10 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
           </div>
         ) : diagram ? (
           <div style={{ width: canvasSize.w * zoom, height: canvasSize.h * zoom, position: 'relative' }}>
-            <div style={{ transform: `scale(${zoom})`, transformOrigin: '0 0', width: canvasSize.w, height: canvasSize.h, position: 'relative' }}>
+            <div style={{ transform: `scale(${zoom})`, transformOrigin: '0 0', width: canvasSize.w, height: canvasSize.h, position: 'relative' }} ref={canvasRef}>
               <svg width={canvasSize.w} height={canvasSize.h} className="absolute inset-0 pointer-events-none">
                 {renderLines()}
+                {linking && <path d={`M ${linking.x1} ${linking.y1} L ${linking.x} ${linking.y}`} fill="none" stroke="var(--accent)" strokeWidth={2} strokeDasharray="6 4" />}
               </svg>
 
               {diagram.tables.map((t) => {
@@ -229,11 +326,24 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
                       <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold truncate">
                         <Table2 size={12.5} style={{ color: 'var(--accent)' }} /> {t.name}
                       </span>
-                      <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-dim)' }}>{t.columns.length}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-dim)' }}>{t.columns.length}</span>
+                        {editable && (
+                          <button
+                            type="button"
+                            title={`${t.name} tablosunu tasarla`}
+                            className="p-0.5 rounded opacity-60 hover:opacity-100 hover:bg-[var(--bg-hover)]"
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={() => setDesign({ table: { conn: connection, database, schema: t.schema, name: t.name }, isNew: false })}
+                          >
+                            <PencilRuler size={12} />
+                          </button>
+                        )}
+                      </span>
                     </div>
                     <div className="py-1">
-                      {t.columns.slice(0, 14).map((c) => (
-                        <div key={c.name} className="flex items-center justify-between px-3 text-[11px] font-mono-sql" style={{ height: ROW_H }}>
+                      {t.columns.slice(0, 14).map((c, index) => (
+                        <div key={c.name} data-table={t.name} data-column={c.name} className="group/col flex items-center justify-between px-3 text-[11px] font-mono-sql hover:bg-[var(--bg-hover)]" style={{ height: ROW_H }}>
                           <span className="inline-flex items-center gap-1.5 truncate pr-2">
                             {c.isPrimaryKey ? (
                               <KeyRound size={10} style={{ color: 'var(--warn)' }} />
@@ -244,7 +354,26 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
                             )}
                             <span className="truncate" style={{ color: c.isPrimaryKey ? 'var(--text)' : 'var(--text-secondary)' }}>{c.name}</span>
                           </span>
-                          <span className="truncate max-w-[78px] text-[10px]" style={{ color: 'var(--text-dim)' }}>{c.dataType}</span>
+                          <span className="inline-flex items-center gap-1 min-w-0">
+                            <span className="truncate max-w-[78px] text-[10px]" style={{ color: 'var(--text-dim)' }}>{c.dataType}</span>
+                            {linkable && (
+                              <span
+                                data-link-handle={`${t.name}.${c.name}`}
+                                title="Başka bir sütuna sürükleyerek ilişki kur"
+                                className="opacity-0 group-hover/col:opacity-100 cursor-crosshair"
+                                onMouseDown={(e) => {
+                                  if (e.button !== 0) return
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  const x1 = pos.x + CARD_W
+                                  const y1 = pos.y + HEADER_H + index * ROW_H + ROW_H / 2 + 4
+                                  setLinking({ table: t.name, column: c.name, x1, y1, x: x1, y: y1 })
+                                }}
+                              >
+                                <Link2 size={11} style={{ color: 'var(--accent)' }} />
+                              </span>
+                            )}
+                          </span>
                         </div>
                       ))}
                       {t.columns.length > 14 && (
@@ -260,6 +389,32 @@ export function DiagramTabView({ connection, database, schema, onOpenTable, onTo
           </div>
         ) : null}
       </div>
+
+      {design && (
+        <TableDesigner
+          table={design.table}
+          isNew={design.isNew}
+          onClose={() => setDesign(null)}
+          onDone={async (message) => {
+            setDesign(null)
+            onToast('success', message)
+            await load()
+          }}
+        />
+      )}
+      {confirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(3,6,12,0.65)' }}>
+          <div className="w-full max-w-[560px] rounded-2xl p-4 space-y-3 text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
+            <h3 className="text-[14px] font-semibold">{confirm.title}</h3>
+            <div style={{ color: 'var(--err)' }}>Emin misin? Aşağıdaki SQL {connection.name} › {database} üzerinde çalıştırılacak.</div>
+            <pre className="max-h-[160px] overflow-auto select-text whitespace-pre-wrap font-mono-sql text-[11.5px]">{confirm.sql};</pre>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={busy} onClick={() => setConfirm(null)} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">Vazgeç</button>
+              <button type="button" disabled={busy} onClick={() => void applySql()} className="px-3 py-1.5 rounded-lg font-semibold text-white disabled:opacity-50" style={{ background: 'var(--err)' }}>Uygula</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

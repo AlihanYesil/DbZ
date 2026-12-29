@@ -5,6 +5,7 @@ import { alterSql, describeTable, fullType, toDesign } from './tableDesign'
 import { TableRef } from './tableOps'
 import { createTableSql, indexSql, listObjects, literal, selectExpr, Column, Table } from './transfer'
 import { quoteIdent } from './utils'
+import { objectDiff, ObjectSide } from './syncObjects'
 
 export interface SyncSide {
   conn: ConnectionProfile
@@ -28,12 +29,20 @@ async function tables(s: SyncSide): Promise<DbObjectInfo[]> {
 
 const key = (name: string) => name.toLowerCase()
 
-export async function structureDiff(source: SyncSide, target: SyncSide, dropExtras: boolean, onProgress: (m: string) => void): Promise<SyncResult> {
+const objectSide = (s: SyncSide): ObjectSide => ({
+  engine: s.conn.engine,
+  schema: s.schema,
+  query: (sql) => dbQuery(s.conn.id, s.database, sql),
+  objects: () => listObjects({ connectionId: s.conn.id, database: s.database, engine: s.conn.engine }),
+})
+
+export async function structureDiff(source: SyncSide, target: SyncSide, dropExtras: boolean, onProgress: (m: string) => void, withObjects = false): Promise<SyncResult> {
   const e = source.conn.engine
   if (target.conn.engine !== e) throw new Error('Yapı eşitleme aynı tür veritabanları arasında yapılır.')
   const statements: string[] = []
   const later: string[] = []
   const notes: string[] = []
+  const newTables: string[] = []
   const src = await tables(source)
   const dst = new Map((await tables(target)).map((t) => [key(t.name), t]))
   const full = (name: string) => `${quoteIdent(target.schema, e)}.${quoteIdent(name, e)}`
@@ -50,6 +59,7 @@ export async function structureDiff(source: SyncSide, target: SyncSide, dropExtr
     const found = dst.get(key(t.name))
     dst.delete(key(t.name))
     if (!found) {
+      newTables.push(t.name)
       if (e === 'sqlite') {
         const rows = await dbQuery(source.conn.id, source.database, `SELECT sql FROM sqlite_master WHERE tbl_name = '${t.name.replace(/'/g, "''")}' AND sql IS NOT NULL ORDER BY type <> 'table'`)
         statements.push(...rows.map((r) => String(r[0])))
@@ -108,7 +118,10 @@ export async function structureDiff(source: SyncSide, target: SyncSide, dropExtr
     if (dropExtras) statements.push(`DROP TABLE ${full(extra.name)}`)
     else notes.push(`Yalnızca hedefte: ${extra.name}`)
   }
-  return { statements: [...statements, ...later], notes }
+  if (!withObjects) return { statements: [...statements, ...later], notes }
+  onProgress('View, fonksiyon ve trigger’lar karşılaştırılıyor…')
+  const objects = await objectDiff(objectSide(source), objectSide(target), dropExtras, newTables)
+  return { statements: [...objects.drops, ...statements, ...later, ...objects.creates], notes: [...notes, ...objects.notes] }
 }
 
 const columnsOf = (t: Table) => t.columns.filter((c: Column) => c.computed === null && !/^(rowversion|timestamp)$/i.test(fullType(c, 'mssql')))

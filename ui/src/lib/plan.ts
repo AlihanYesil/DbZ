@@ -17,6 +17,7 @@ export function planRequest(engine: DbEngine, target: string): PlanRequest {
   const bare = sql.replace(/\/\*[\s\S]*?\*\/|(--|#)[^\n]*/g, ' ').trim()
   if (/^(explain|analy[sz]e|describe|desc)\b/i.test(bare)) return { error: 'Sorguyu EXPLAIN / ANALYZE olmadan seç.' }
 
-  const prefix = engine === 'postgres' ? 'EXPLAIN (FORMAT TEXT)' : engine === 'sqlite' ? 'EXPLAIN QUERY PLAN' : 'EXPLAIN'
+  // PostgreSQL ve MySQL JSON verir: görsel plan bundan çizilir
+  const prefix = engine === 'postgres' ? 'EXPLAIN (FORMAT JSON)' : engine === 'sqlite' ? 'EXPLAIN QUERY PLAN' : engine === 'mysql' ? 'EXPLAIN FORMAT=JSON' : 'EXPLAIN'
   return { sql: `${prefix}\n${sql}` }
 }

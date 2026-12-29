@@ -329,6 +329,7 @@ function Sync({ connections, initial, busy, setBusy }: BodyProps) {
   const target = useTarget(connections, initial, (c) => c.engine === source.conn?.engine)
   const [mode, setMode] = useState<'structure' | 'data'>('structure')
   const [extras, setExtras] = useState(false)
+  const [withObjects, setWithObjects] = useState(true)
   const [tables, setTables] = useState<string[]>([])
   const [table, setTable] = useState('')
   const [result, setResult] = useState<SyncResult | null>(null)
@@ -341,7 +342,7 @@ function Sync({ connections, initial, busy, setBusy }: BodyProps) {
     setResult(null)
     setAsking(false)
     setStatus('')
-  }, [source.conn?.id, source.database, source.schema, target.conn?.id, target.database, target.schema, mode, extras, table])
+  }, [source.conn?.id, source.database, source.schema, target.conn?.id, target.database, target.schema, mode, extras, table, withObjects])
 
   useEffect(() => {
     setTables([])
@@ -369,7 +370,7 @@ function Sync({ connections, initial, busy, setBusy }: BodyProps) {
     setError('')
     setResult(null)
     try {
-      setResult(mode === 'structure' ? await structureDiff(side(source), side(target), extras, setStatus) : await dataDiff(side(source), side(target), table, extras))
+      setResult(mode === 'structure' ? await structureDiff(side(source), side(target), extras, setStatus, withObjects) : await dataDiff(side(source), side(target), table, extras))
       setStatus('')
     } catch (e) {
       setError((e as Error).message)
@@ -399,7 +400,9 @@ function Sync({ connections, initial, busy, setBusy }: BodyProps) {
     }
   }
 
-  const script = result?.statements.map((s) => `${s.replace(/;\s*$/, '')};`).join('\n') ?? ''
+  // yordam gövdelerinin içinde ';' vardır; SQL Server'da her tanım ayrı toplu iştir
+  const separator = target.conn?.engine === 'mssql' ? '\nGO\n' : '\n\n'
+  const script = result?.statements.map((s) => `${s.replace(/;\s*$/, '')};`).join(withObjects && mode === 'structure' ? separator : '\n') ?? ''
 
   return (
     <>
@@ -415,8 +418,14 @@ function Sync({ connections, initial, busy, setBusy }: BodyProps) {
         )}
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={extras} onChange={(e) => setExtras(e.target.checked)} />
-          {mode === 'structure' ? 'Hedefteki fazla tablo ve sütunları sil' : 'Hedefteki fazla satırları sil'}
+          {mode === 'structure' ? (withObjects ? 'Hedefteki fazla tablo, sütun ve nesneleri sil' : 'Hedefteki fazla tablo ve sütunları sil') : 'Hedefteki fazla satırları sil'}
         </label>
+        {mode === 'structure' && (
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={withObjects} onChange={(e) => setWithObjects(e.target.checked)} />
+            View, fonksiyon ve trigger'lar
+          </label>
+        )}
         <button type="button" disabled={busy || same || !source.ready || !target.ready} onClick={() => void compare()} className={BUTTON} style={primary}>{busy && <Loader2 size={13} className="animate-spin" />} Karşılaştır</button>
       </div>
       {same && <div style={{ color: 'var(--warn)' }}>Kaynak ve hedef aynı.</div>}

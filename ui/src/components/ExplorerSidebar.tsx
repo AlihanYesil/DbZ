@@ -35,8 +35,11 @@ import {
   FileOutput,
   Eraser,
   Download,
-  X, Bug, Play, Package, Zap, ListOrdered
+  X, Bug, Play, Package, Zap, ListOrdered,
+  ChartColumn,
 } from 'lucide-react'
+import { ProfileDialog } from './ProfileDialog'
+import { ProfileTarget } from '../lib/profile'
 import {
   ConnectionProfile,
   DatabaseInfo,
@@ -102,6 +105,14 @@ interface ExplorerSidebarProps {
   onToast: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void
 }
 
+// pencere yeniden çizildikçe profil baştan hesaplanmasın: aynı nesne için aynı hedef döner
+const profileTargets = new WeakMap<DbObjectInfo, ProfileTarget>()
+function profileTarget(conn: ConnectionProfile, database: string, o: DbObjectInfo): ProfileTarget {
+  let target = profileTargets.get(o)
+  if (!target) profileTargets.set(o, (target = { connectionId: conn.id, engine: conn.engine, database, schema: o.schema, name: o.name }))
+  return target
+}
+
 export function ExplorerSidebar({
   tableMenuRequest,
   onObjectsChanged,
@@ -148,6 +159,7 @@ export function ExplorerSidebar({
     | { kind: 'excel'; table: TableRef; data: QueryResult }
     | { kind: 'design'; table: TableRef; isNew: boolean }
     | { kind: 'privileges' | 'generate'; table: TableRef }
+    | { kind: 'profile'; conn: ConnectionProfile; database: string; obj: DbObjectInfo }
     | { kind: 'runRoutine'; conn: ConnectionProfile; database: string; obj: DbObjectInfo }
     | { kind: 'dropObject' | 'renameObject' | 'copyObject'; conn: ConnectionProfile; database: string; obj: DbObjectInfo }
     | null
@@ -413,6 +425,7 @@ export function ExplorerSidebar({
         ],
       },
       { label: 'Veri Sözlüğü…', icon: <BookOpen size={13} />, onClick: () => run(dictionary(table)) },
+      { label: 'Veri Profili…', icon: <ChartColumn size={13} />, onClick: () => setDialog({ kind: 'profile', conn, database, obj: o }) },
       { label: 'Veri Üret…', icon: <Dices size={13} />, onClick: () => setDialog({ kind: 'generate', table }) },
       ...(sqlite ? [] : [{ label: 'Yetkiler…', icon: <KeyRound size={13} />, onClick: () => setDialog({ kind: 'privileges', table }) }]),
       { label: 'Modelde Göster', icon: <Network size={13} />, onClick: () => onOpenDiagram(conn, database, o.schema) },
@@ -472,6 +485,7 @@ export function ExplorerSidebar({
             { label: 'View Verisini Aç', icon: <Eye size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
             { label: 'Tanım / DDL Gör', icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
             { label: 'SELECT sorgusu aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
+            ...(fullTools(conn.engine) ? [{ label: 'Veri Profili…', icon: <ChartColumn size={13} />, onClick: () => setDialog({ kind: 'profile', ...target }) }] : []),
           ]
         : []),
       { label: 'Kodu Düzenle', icon: <PencilRuler size={13} />, onClick: () => run(editObject(conn, database, o)) },
@@ -1045,6 +1059,13 @@ export function ExplorerSidebar({
         </div>
       )}
 
+      {dialog?.kind === 'profile' && (
+        <ProfileDialog
+          target={profileTarget(dialog.conn, dialog.database, dialog.obj)}
+          onClose={() => setDialog(null)}
+          onToast={(m) => onToast('success', m)}
+        />
+      )}
       {dialog?.kind === 'runRoutine' && (
         <RunRoutineDialog
           connection={dialog.conn}
