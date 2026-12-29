@@ -31,6 +31,7 @@ import { arrange, EMPTY_LAYOUT, GridLayout, isDefault, moveColumn } from '../lib
 import { matches, replaceText } from '../lib/findReplace'
 import { valueProblem } from '../lib/values'
 import { DatePick, FindBar, FindState, isDateType, Lookup, LookupList } from './GridExtras'
+import { L } from '../i18n'
 
 interface DataGridProps {
   columns: ResultColumn[]
@@ -486,7 +487,7 @@ function Grid({
         const { value } = getEffectiveValue(selectedCell.row, selectedCell.col, Boolean(selectedCell.isInsert))
         const cellText = value === null || value === undefined ? 'NULL' : String(value)
         rememberCopy(cellText, { columns: [columns[selectedCell.col].name], rows: [[value]] })
-        copyText(cellText, 'Hücre değeri')
+        copyText(cellText, L('Hücre değeri'))
       }
     }
   }
@@ -605,7 +606,7 @@ function Grid({
   const replaceOne = () => {
     const current = selectedCell && found.find((m) => m.display === displayOf(selectedCell) && m.col === selectedCell.col)
     if (!current) return findNext(false)
-    if (!replaceAt(current.display, current.col)) onCopyToast?.('Bu hücre değiştirilemez (anahtar ya da türe uymayan değer)')
+    if (!replaceAt(current.display, current.col)) onCopyToast?.(L('Bu hücre değiştirilemez (anahtar ya da türe uymayan değer)'))
     findNext(false)
   }
 
@@ -613,12 +614,12 @@ function Grid({
     let written = 0
     for (const m of found) if (replaceAt(m.display, m.col)) written++
     const skipped = found.length - written
-    onCopyToast?.(`${written} hücre değiştirildi${skipped > 0 ? `, ${skipped} hücre atlandı (anahtar ya da türe uymayan değer)` : ''}`)
+    onCopyToast?.(L('{0} hücre değiştirildi{1}', written, skipped > 0 ? L(', {0} hücre atlandı (anahtar ya da türe uymayan değer)', skipped) : ''))
   }
 
   const copyText = (text: string, label: string) => {
     navigator.clipboard?.writeText(text).catch(() => {})
-    onCopyToast?.(`${label} panoya kopyalandı`)
+    onCopyToast?.(L('{0} panoya kopyalandı', label))
   }
 
   function rowRef(display: number) {
@@ -771,7 +772,7 @@ function Grid({
       columns: cols.map((c) => columns[c].name),
       rows: lines.map((l) => cols.map((c) => valueAt(l.display, c))),
     })
-    copyText(text, `${lines.length} satır (sütun başlıklarıyla)`)
+    copyText(text, L('{0} satır (sütun başlıklarıyla)', lines.length))
   }
 
   // Tek sütun -> "a, b, c"; çok sütun -> Excel'e yapışan sekmeli metin
@@ -787,7 +788,7 @@ function Grid({
         columns: [columns[singleCol].name],
         rows: lines.map((l) => [valueAt(l.display, singleCol)]),
       })
-      copyText(joined, `${values.length} değer`)
+      copyText(joined, L('{0} değer', values.length))
       return
     }
     const sep = mode === 'comma' ? ', ' : '\t'
@@ -796,11 +797,11 @@ function Grid({
       columns: lines[0].cols.map((c) => columns[c].name),
       rows: lines.map((l) => l.cols.map((c) => valueAt(l.display, c))),
     })
-    copyText(text, `${lines.length} satır`)
+    copyText(text, L('{0} satır', lines.length))
   }
 
   const copyInList = (colIdx: number) => {
-    copyText(toInList(columnValues(colIdx), columns[colIdx], engine), 'IN listesi')
+    copyText(toInList(columnValues(colIdx), columns[colIdx], engine), L('IN listesi'))
   }
 
   const isPicked = (display: number, colIdx: number) =>
@@ -884,7 +885,7 @@ function Grid({
 
     if (appended.length) onAppendRows?.(appended)
     const skipped = total - written
-    onCopyToast?.(`${written} satıra yapıştırıldı${skipped > 0 ? `, ${skipped} satır sığmadı` : ''}`)
+    onCopyToast?.(L('{0} satıra yapıştırıldı{1}', written, skipped > 0 ? L(', {0} satır sığmadı', skipped) : ''))
   }
 
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
@@ -933,7 +934,7 @@ function Grid({
       else onEditCell?.(t.row, column.name, value)
       written++
     }
-    if (skipped > 0) onCopyToast?.(`${written} hücre değişti, ${skipped} hücre sütun türüne uymadığı için atlandı`)
+    if (skipped > 0) onCopyToast?.(L('{0} hücre değişti, {1} hücre sütun türüne uymadığı için atlandı', written, skipped))
   }
 
   const openBulkEdit = (draft = '') => setBulk({ draft, isNull: false })
@@ -954,7 +955,7 @@ function Grid({
     columns.forEach((c, ci) => {
       obj[c.name] = getEffectiveValue(rowIdx, ci, isInsert).value
     })
-    copyText(JSON.stringify(obj, null, 2), 'JSON satırı')
+    copyText(JSON.stringify(obj, null, 2), L('JSON satırı'))
   }
 
   const copyRowAsInsert = (rowIdx: number, isInsert: boolean) => {
@@ -975,7 +976,7 @@ function Grid({
   if (columns.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-sm" style={{ color: 'var(--text-muted)' }}>
-        Görüntülenecek sütun yok.
+        {L('Görüntülenecek sütun yok.')}
       </div>
     )
   }
@@ -1005,7 +1006,7 @@ function Grid({
           className="absolute bottom-3 right-4 z-30 px-2.5 py-1 rounded-lg text-[11.5px] font-medium"
           style={{ background: 'var(--bg-elevated)', boxShadow: 'var(--shadow-md)', color: 'var(--accent)' }}
         >
-          {tools.hidden} sütun gizli · Göster
+          {tools.hidden} {L('sütun gizli · Göster')}
         </button>
       )}
       {/* Main virtualized scroll grid */}
@@ -1029,7 +1030,7 @@ function Grid({
           >
             <div
               className="sticky left-0 z-30 flex items-center justify-center text-[11px] font-medium border-r shrink-0 cursor-pointer select-none hover:brightness-125"
-              title="Tümünü seç (Ctrl+A)"
+              title={L('Tümünü seç (Ctrl+A)')}
               onClick={selectAll}
               style={{
                 width: ROW_NUM_WIDTH,
@@ -1075,7 +1076,7 @@ function Grid({
                     dragColumn.current = null
                   }}
                   onDragEnd={() => (dragColumn.current = null)}
-                  title="Sütunu seç (Ctrl / Shift ile çoklu); sürükleyerek taşı"
+                  title={L('Sütunu seç (Ctrl / Shift ile çoklu); sürükleyerek taşı')}
                   onClick={(e) => pick('cols', colIdx, e)}
                   onContextMenu={(e) => openBulkMenu('cols', colIdx, e)}
                 >
@@ -1101,7 +1102,7 @@ function Grid({
                   {onSort && (
                     <button
                       type="button"
-                      title="Sırala"
+                      title={L('Sırala')}
                       className={`shrink-0 p-0.5 rounded hover:bg-[var(--bg-hover)] group-hover:opacity-100 ${sorted ? '' : 'opacity-0'}`}
                       style={{ color: sorted ? 'var(--accent)' : 'var(--text-muted)' }}
                       onClick={(e) => {
@@ -1154,7 +1155,7 @@ function Grid({
                   {/* Sticky row number */}
                   <div
                     className="sticky left-0 z-10 flex items-center justify-center text-[11px] tabular-nums border-r shrink-0 cursor-pointer select-none hover:brightness-125"
-                    title="Satırı seç (Ctrl / Shift ile çoklu)"
+                    title={L('Satırı seç (Ctrl / Shift ile çoklu)')}
                     onClick={(e) => pick('rows', vRow.index, e)}
                     onContextMenu={(e) => openBulkMenu('rows', vRow.index, e)}
                     style={{
@@ -1173,7 +1174,7 @@ function Grid({
                   >
                     {isInsert ? (
                       <span className="inline-flex items-center gap-0.5 text-[10px] font-bold">
-                        <Plus size={10} /> YENİ
+                        <Plus size={10} /> {L('YENİ')}
                       </span>
                     ) : (
                       rowOffset + dataIdx + 1
@@ -1305,7 +1306,7 @@ function Grid({
                             />
                             <button
                               type="button"
-                              title="NULL yap"
+                              title={L('NULL yap')}
                               className="text-[9px] font-bold px-1 py-0.5 rounded shrink-0"
                               style={{
                                 background: editing.isNull ? 'var(--err-soft)' : 'var(--bg-hover)',
@@ -1430,14 +1431,14 @@ function Grid({
                 return (
                   <>
                     {chosen.length < columns.length && (
-                      <MenuItem icon={<EyeOff size={13} />} label={chosen.length > 1 ? `${chosen.length} Sütunu Gizle` : 'Sütunu Gizle'} onClick={run(() => tools.hide(chosen))} />
+                      <MenuItem icon={<EyeOff size={13} />} label={chosen.length > 1 ? L('{0} Sütunu Gizle', chosen.length) : L('Sütunu Gizle')} onClick={run(() => tools.hide(chosen))} />
                     )}
-                    <MenuItem icon={<Pin size={13} />} label="Bu Sütuna Kadar Sabitle" onClick={run(() => tools.freeze(columns.slice(0, contextMenu.col + 1).map((c) => c.name)))} />
-                    {tools.frozen > 0 && <MenuItem icon={<PinOff size={13} />} label="Sabitlemeyi Kaldır" onClick={run(() => tools.freeze([]))} />}
-                    {contextMenu.col > 0 && <MenuItem icon={<ArrowLeft size={13} />} label="Sola Taşı" onClick={run(() => tools.move(first, columns[contextMenu.col - 1].name))} />}
-                    {contextMenu.col < columns.length - 1 && <MenuItem icon={<ArrowRight size={13} />} label="Sağa Taşı" onClick={run(() => tools.move(first, columns[contextMenu.col + 1].name))} />}
-                    {tools.hidden > 0 && <MenuItem icon={<Eye size={13} />} label={`Gizli ${tools.hidden} Sütunu Göster`} onClick={run(tools.showAll)} />}
-                    {tools.custom && <MenuItem icon={<RotateCcw size={13} />} label="Sütun Düzenini Sıfırla" onClick={run(tools.reset)} />}
+                    <MenuItem icon={<Pin size={13} />} label={L('Bu Sütuna Kadar Sabitle')} onClick={run(() => tools.freeze(columns.slice(0, contextMenu.col + 1).map((c) => c.name)))} />
+                    {tools.frozen > 0 && <MenuItem icon={<PinOff size={13} />} label={L('Sabitlemeyi Kaldır')} onClick={run(() => tools.freeze([]))} />}
+                    {contextMenu.col > 0 && <MenuItem icon={<ArrowLeft size={13} />} label={L('Sola Taşı')} onClick={run(() => tools.move(first, columns[contextMenu.col - 1].name))} />}
+                    {contextMenu.col < columns.length - 1 && <MenuItem icon={<ArrowRight size={13} />} label={L('Sağa Taşı')} onClick={run(() => tools.move(first, columns[contextMenu.col + 1].name))} />}
+                    {tools.hidden > 0 && <MenuItem icon={<Eye size={13} />} label={L('Gizli {0} Sütunu Göster', tools.hidden)} onClick={run(tools.showAll)} />}
+                    {tools.custom && <MenuItem icon={<RotateCcw size={13} />} label={L('Sütun Düzenini Sıfırla')} onClick={run(tools.reset)} />}
                   </>
                 )
               })()}
@@ -1450,7 +1451,7 @@ function Grid({
                 <MenuItem
                   key={String(exclude)}
                   icon={<Filter size={13} />}
-                  label={exclude ? 'Bu Değeri Hariç Tut' : 'Bu Değere Göre Filtrele'}
+                  label={exclude ? L('Bu Değeri Hariç Tut') : L('Bu Değere Göre Filtrele')}
                   onClick={() => {
                     // sunucudaki değer: bekleyen (kaydedilmemiş) değişiklik aranmaz
                     onFilterValue(columns[contextMenu.col], rows[contextMenu.row]?.[contextMenu.col] ?? null, exclude)
@@ -1464,7 +1465,7 @@ function Grid({
           {!contextMenu.bulkOnly && (
             <MenuItem
               icon={<Search size={13} />}
-              label={editable ? 'Bul ve Değiştir… (Ctrl+H)' : 'Bul… (Ctrl+F)'}
+              label={editable ? L('Bul ve Değiştir… (Ctrl+H)') : L('Bul… (Ctrl+F)')}
               onClick={() => {
                 openFind()
                 setContextMenu(null)
@@ -1475,7 +1476,7 @@ function Grid({
             <>
               <MenuItem
                 icon={<X size={13} />}
-                label={nullCount > 1 ? `Seçili ${nullCount} Hücreyi NULL Yap` : 'Hücreyi NULL Yap'}
+                label={nullCount > 1 ? L('Seçili {0} Hücreyi NULL Yap', nullCount) : L('Hücreyi NULL Yap')}
                 onClick={() => {
                   writeCells('', true, { row: contextMenu.row, col: contextMenu.col, isInsert: Boolean(contextMenu.isInsert) })
                   setContextMenu(null)
@@ -1484,7 +1485,7 @@ function Grid({
               {picked && nullCount > 1 && (
                 <MenuItem
                   icon={<Pencil size={13} />}
-                  label={`Seçili ${nullCount} Hücreyi Güncelle…`}
+                  label={L('Seçili {0} Hücreyi Güncelle…', nullCount)}
                   onClick={() => {
                     openBulkEdit()
                     setContextMenu(null)
@@ -1498,7 +1499,7 @@ function Grid({
             <>
               <MenuItem
                 icon={allMarked ? <RotateCcw size={13} /> : <Trash2 size={13} />}
-                label={allMarked ? `${pickedRows.length} Satırın Silme İşaretini Kaldır` : `Seçili ${pickedRows.length} Satırı Sil`}
+                label={allMarked ? L('{0} Satırın Silme İşaretini Kaldır', pickedRows.length) : L('Seçili {0} Satırı Sil', pickedRows.length)}
                 danger={!allMarked}
                 onClick={() => {
                   removePicked()
@@ -1512,7 +1513,7 @@ function Grid({
             <>
               <MenuItem
                 icon={<Copy size={13} />}
-                label="Seçimi Kopyala (Ctrl+C)"
+                label={L('Seçimi Kopyala (Ctrl+C)')}
                 onClick={() => {
                   copySelection()
                   setContextMenu(null)
@@ -1520,7 +1521,7 @@ function Grid({
               />
               <MenuItem
                 icon={<Copy size={13} />}
-                label="Sütun Başlıklarıyla Kopyala"
+                label={L('Sütun Başlıklarıyla Kopyala')}
                 onClick={() => {
                   copyWithHeader(selectionLines())
                   setContextMenu(null)
@@ -1529,7 +1530,7 @@ function Grid({
               {singleCol === null && (
                 <MenuItem
                   icon={<Copy size={13} />}
-                  label="Seçimi Virgüllü Kopyala"
+                  label={L('Seçimi Virgüllü Kopyala')}
                   onClick={() => {
                     copySelection('comma')
                     setContextMenu(null)
@@ -1539,7 +1540,7 @@ function Grid({
               {(singleCol !== null || (picked.kind === 'rows' && !contextMenu.bulkOnly)) && (
                 <MenuItem
                   icon={<Code2 size={13} />}
-                  label={`IN (...) Olarak Kopyala: ${columns[singleCol ?? contextMenu.col]?.name}`}
+                  label={L('IN (...) Olarak Kopyala: {0}', columns[singleCol ?? contextMenu.col]?.name)}
                   onClick={() => {
                     copyInList(singleCol ?? contextMenu.col)
                     setContextMenu(null)
@@ -1553,7 +1554,7 @@ function Grid({
           <>
           <MenuItem
             icon={<Eye size={13} />}
-            label="Hücreyi İncele / Düzenle"
+            label={L('Hücreyi İncele / Düzenle')}
             onClick={() => {
               const col = columns[contextMenu.col]
               const { value } = getEffectiveValue(contextMenu.row, contextMenu.col, Boolean(contextMenu.isInsert))
@@ -1563,19 +1564,19 @@ function Grid({
           />
           <MenuItem
             icon={<Copy size={13} />}
-            label="Hücre Değerini Kopyala"
+            label={L('Hücre Değerini Kopyala')}
             onClick={() => {
               const { value } = getEffectiveValue(contextMenu.row, contextMenu.col, Boolean(contextMenu.isInsert))
               const cellText = value === null ? 'NULL' : String(value)
               rememberCopy(cellText, { columns: [columns[contextMenu.col].name], rows: [[value]] })
-              copyText(cellText, 'Hücre değeri')
+              copyText(cellText, L('Hücre değeri'))
               setContextMenu(null)
             }}
           />
           {!picked && (
             <MenuItem
               icon={<Copy size={13} />}
-              label="Satırı Başlıklarıyla Kopyala"
+              label={L('Satırı Başlıklarıyla Kopyala')}
               onClick={() => {
                 const display = contextMenu.isInsert
                   ? filteredRowIndices.length + contextMenu.row
@@ -1587,7 +1588,7 @@ function Grid({
           )}
           <MenuItem
             icon={<Code2 size={13} />}
-            label="Satırı JSON Olarak Kopyala"
+            label={L('Satırı JSON Olarak Kopyala')}
             onClick={() => {
               copyRowAsJson(contextMenu.row, Boolean(contextMenu.isInsert))
               setContextMenu(null)
@@ -1595,7 +1596,7 @@ function Grid({
           />
           <MenuItem
             icon={<Code2 size={13} />}
-            label="Satırı INSERT SQL Kopyala"
+            label={L('Satırı INSERT SQL Kopyala')}
             onClick={() => {
               copyRowAsInsert(contextMenu.row, Boolean(contextMenu.isInsert))
               setContextMenu(null)
@@ -1607,7 +1608,7 @@ function Grid({
               {contextMenu.isInsert ? (
                 <MenuItem
                   icon={<Trash2 size={13} />}
-                  label="Yeni Satırı Kaldır"
+                  label={L('Yeni Satırı Kaldır')}
                   danger
                   onClick={() => {
                     onDeleteInsertRow?.(contextMenu.row)
@@ -1617,7 +1618,7 @@ function Grid({
               ) : (
                 <MenuItem
                   icon={pendingDeletes.has(contextMenu.row) ? <RotateCcw size={13} /> : <Trash2 size={13} />}
-                  label={pendingDeletes.has(contextMenu.row) ? 'Silme İşaretini Kaldır' : 'Satırı Sil'}
+                  label={pendingDeletes.has(contextMenu.row) ? L('Silme İşaretini Kaldır') : L('Satırı Sil')}
                   danger={!pendingDeletes.has(contextMenu.row)}
                   onClick={() => {
                     onToggleDeleteRow?.(contextMenu.row)
@@ -1639,18 +1640,18 @@ function Grid({
           style={{ background: 'var(--bg-elevated)', boxShadow: 'var(--shadow-md)', color: 'var(--text)' }}
         >
           <span className="font-semibold mr-2" style={{ color: 'var(--accent)' }}>
-            {picked.set.size} {picked.kind === 'rows' ? 'satır' : picked.kind === 'cols' ? 'sütun' : 'hücre'} seçili
+            {picked.set.size} {picked.kind === 'rows' ? L('satır') : picked.kind === 'cols' ? L('sütun') : L('hücre')} {L('seçili')}
           </span>
           {editable &&
             (bulk ? (
               <span className="flex items-center gap-1 mr-1">
                 <input
                   autoFocus
-                  aria-label="Toplu güncelleme değeri"
+                  aria-label={L('Toplu güncelleme değeri')}
                   className="w-[220px] h-[26px] px-2 rounded-md font-mono-sql outline-none select-text"
                   style={{ background: 'var(--bg-app)', color: 'var(--text)', border: '1px solid var(--accent)' }}
                   value={bulk.draft}
-                  placeholder={bulk.isNull ? 'NULL' : 'Yeni değer, Enter ile uygula'}
+                  placeholder={bulk.isNull ? 'NULL' : L('Yeni değer, Enter ile uygula')}
                   onChange={(e) => setBulk({ draft: e.target.value, isNull: false })}
                   onKeyDown={(e) => {
                     const save = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'
@@ -1665,23 +1666,23 @@ function Grid({
                   }}
                 />
                 <BarButton onClick={() => setBulk({ draft: '', isNull: true })}>NULL</BarButton>
-                <BarButton onClick={applyBulkEdit}>Uygula</BarButton>
+                <BarButton onClick={applyBulkEdit}>{L('Uygula')}</BarButton>
               </span>
             ) : (
-              <BarButton onClick={() => openBulkEdit()}>Toplu güncelle</BarButton>
+              <BarButton onClick={() => openBulkEdit()}>{L('Toplu güncelle')}</BarButton>
             ))}
           {editable && pickedRows.length > 0 && picked.kind === 'rows' && (
-            <BarButton onClick={removePicked}>{allMarked ? 'Silmeyi geri al' : 'Sil'}</BarButton>
+            <BarButton onClick={removePicked}>{allMarked ? L('Silmeyi geri al') : L('Sil')}</BarButton>
           )}
-          <BarButton onClick={() => copySelection()}>Kopyala</BarButton>
+          <BarButton onClick={() => copySelection()}>{L('Kopyala')}</BarButton>
           {singleCol === null ? (
-            <BarButton onClick={() => copySelection('comma')}>Virgüllü kopyala</BarButton>
+            <BarButton onClick={() => copySelection('comma')}>{L('Virgüllü kopyala')}</BarButton>
           ) : (
-            <BarButton onClick={() => copyInList(singleCol)}>IN (...) kopyala</BarButton>
+            <BarButton onClick={() => copyInList(singleCol)}>{L('IN (...) kopyala')}</BarButton>
           )}
           <button
             type="button"
-            title="Seçimi temizle (Esc)"
+            title={L('Seçimi temizle (Esc)')}
             onClick={() => setPicked(null)}
             className="p-1 rounded-md hover:bg-[var(--bg-hover)]"
             style={{ color: 'var(--text-muted)' }}
@@ -1774,7 +1775,7 @@ function CellInspector({
         <div className="min-w-0">
           <div className="text-[12.5px] font-semibold truncate">{column.name}</div>
           <div className="text-[10.5px] font-mono-sql" style={{ color: 'var(--text-dim)' }}>
-            {column.dataType} • {isNull ? 'NULL' : `${text.length} karakter`}
+            {column.dataType} • {isNull ? 'NULL' : L('{0} karakter', text.length)}
           </div>
         </div>
         <button
@@ -1794,7 +1795,7 @@ function CellInspector({
               className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
               style={{ background: 'var(--ok-soft)', color: 'var(--ok)' }}
             >
-              JSON Otomatik Formatlandı
+              {L('JSON Otomatik Formatlandı')}
             </span>
             <button
               type="button"
@@ -1802,7 +1803,7 @@ function CellInspector({
               style={{ color: 'var(--accent)' }}
               onClick={() => setText(JSON.stringify(JSON.parse(text)))}
             >
-              Sıkıştır
+              {L('Sıkıştır')}
             </button>
           </div>
         )}
@@ -1834,7 +1835,7 @@ function CellInspector({
             style={{ color: 'var(--text-secondary)' }}
             onClick={() => onCopy(isNull ? 'NULL' : text)}
           >
-            <Copy size={12} /> Kopyala
+            <Copy size={12} /> {L('Kopyala')}
           </button>
           {editable && (
             <button
@@ -1860,7 +1861,7 @@ function CellInspector({
             style={{ background: 'var(--accent-solid)' }}
             onClick={() => onSave(isNull ? null : text)}
           >
-            <Check size={13} /> Uygula
+            <Check size={13} /> {L('Uygula')}
           </button>
         )}
       </div>

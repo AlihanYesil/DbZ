@@ -1,6 +1,7 @@
 // Sunucu izleme, veritabanında arama ve yeni kod şablonları.
 import { CellValue, DbEngine } from '../types/db'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 /** Sütunlar: oturum no, kullanıcı, veritabanı, durum, istemci, sorgu */
 export function sessionsSql(engine: DbEngine): string {
@@ -18,7 +19,7 @@ FROM pg_stat_activity WHERE backend_type = 'client backend' ORDER BY pid`
 
 export function killSql(engine: DbEngine, id: CellValue): string {
   const n = Number(id)
-  if (!Number.isInteger(n)) throw new Error('Geçersiz oturum numarası')
+  if (!Number.isInteger(n)) throw new Error(L('Geçersiz oturum numarası'))
   return engine === 'postgres' ? `SELECT pg_terminate_backend(${n})` : `KILL ${n}`
 }
 
@@ -59,7 +60,7 @@ export function template(engine: DbEngine, kind: RoutineKind, schema: string): s
   if (engine === 'mssql') {
     if (kind === 'procedure') return `CREATE OR ALTER PROCEDURE ${s}.[yeni_prosedur]\n  @id int\nAS\nBEGIN\n  SET NOCOUNT ON;\n  SELECT @id AS id;\nEND;`
     if (kind === 'function') return `CREATE OR ALTER FUNCTION ${s}.[yeni_fonksiyon] (@x int)\nRETURNS int\nAS\nBEGIN\n  RETURN @x * 2;\nEND;`
-    return `CREATE OR ALTER TRIGGER ${s}.[yeni_trigger] ON ${s}.[tablo_adi]\nAFTER INSERT, UPDATE\nAS\nBEGIN\n  SET NOCOUNT ON;\n  -- inserted / deleted tabloları\nEND;`
+    return L('CREATE OR ALTER TRIGGER {0}.[yeni_trigger] ON {1}.[tablo_adi]\nAFTER INSERT, UPDATE\nAS\nBEGIN\n  SET NOCOUNT ON;\n  -- inserted / deleted tabloları\nEND;', s, s)
   }
   if (engine === 'postgres') {
     if (kind === 'procedure') return `CREATE OR REPLACE PROCEDURE ${s}.yeni_prosedur(p_id integer)\nLANGUAGE plpgsql AS $$\nBEGIN\n  RAISE NOTICE 'id: %', p_id;\nEND;\n$$;`

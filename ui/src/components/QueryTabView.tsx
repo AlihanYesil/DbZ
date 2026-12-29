@@ -51,6 +51,7 @@ import { DataGrid } from './DataGrid'
 import { ResultEditor, findEditTarget, emptyPending, pendingCount, Pending, TargetState } from './ResultEditor'
 import { ExcelExportModal } from './ExcelExportModal'
 import { EngineBadge } from './EngineBadge'
+import { L, lang, locale } from '../i18n'
 
 interface QueryTabViewProps {
   tabId: string
@@ -91,9 +92,9 @@ function getTemplates(engine: DbEngine) {
   const isMs = engine === 'mssql'
   const list = [
     {
-      label: 'SELECT (İlk 100)',
+      label: L('SELECT (İlk 100)'),
       sql: isMs
-        ? 'SELECT TOP (100) *\nFROM [dbo].[tablo_adi]\nORDER BY 1 DESC;'
+        ? `SELECT TOP (100) *\nFROM [dbo].[${L('tablo_adi')}]\nORDER BY 1 DESC;`
         : 'SELECT *\nFROM "public"."tablo_adi"\nORDER BY 1 DESC\nLIMIT 100;',
     },
     {
@@ -104,7 +105,7 @@ function getTemplates(engine: DbEngine) {
     },
     {
       label: 'GROUP BY + COUNT',
-      sql: 'SELECT kategori, COUNT(*) AS toplam\nFROM tablo_adi\nGROUP BY kategori\nORDER BY toplam DESC;',
+      sql: `SELECT ${L('kategori')}, COUNT(*) AS ${L('toplam')}\nFROM ${L('tablo_adi')}\nGROUP BY ${L('kategori')}\nORDER BY ${L('toplam')} DESC;`,
     },
     {
       label: 'INSERT INTO',
@@ -119,7 +120,7 @@ function getTemplates(engine: DbEngine) {
       sql: 'DELETE FROM tablo_adi\nWHERE id = 1;',
     },
     {
-      label: 'CTE (WITH Sorgusu)',
+      label: L('CTE (WITH Sorgusu)'),
       sql: isMs
         ? 'WITH ozet AS (\n  SELECT TOP (100) *\n  FROM [dbo].[tablo_adi]\n)\nSELECT * FROM ozet;'
         : 'WITH ozet AS (\n  SELECT *\n  FROM "public"."tablo_adi"\n  LIMIT 100\n)\nSELECT * FROM ozet;',
@@ -127,12 +128,12 @@ function getTemplates(engine: DbEngine) {
   ]
   if (engine === 'mongodb')
     return [
-      { label: 'Belgeleri getir', sql: 'db.koleksiyon.find({}).sort({ _id: -1 }).limit(100);' },
-      { label: 'Filtreli arama', sql: 'db.koleksiyon.find({ alan: "deger", sayi: { $gt: 10 } });' },
-      { label: 'Gruplama (aggregate)', sql: 'db.koleksiyon.aggregate([\n  { $group: { _id: "$alan", adet: { $sum: 1 } } },\n  { $sort: { adet: -1 } }\n]);' },
-      { label: 'Belge ekle', sql: 'db.koleksiyon.insertOne({ alan: "deger" });' },
-      { label: 'Güncelle', sql: 'db.koleksiyon.updateMany({ alan: "deger" }, { $set: { alan: "yeni" } });' },
-      { label: 'Sil', sql: 'db.koleksiyon.deleteOne({ alan: "deger" });' },
+      { label: L('Belgeleri getir'), sql: L('db.koleksiyon.find({}).sort({ _id: -1 }).limit(100);') },
+      { label: L('Filtreli arama'), sql: L('db.koleksiyon.find({ alan: "deger", sayi: { $gt: 10 } });') },
+      { label: L('Gruplama (aggregate)'), sql: L('db.koleksiyon.aggregate([\n  { $group: { _id: "$alan", adet: { $sum: 1 } } },\n  { $sort: { adet: -1 } }\n]);') },
+      { label: L('Belge ekle'), sql: L('db.koleksiyon.insertOne({ alan: "deger" });') },
+      { label: L('Güncelle'), sql: L('db.koleksiyon.updateMany({ alan: "deger" }, { $set: { alan: "yeni" } });') },
+      { label: L('Sil'), sql: L('db.koleksiyon.deleteOne({ alan: "deger" });') },
     ]
   if (engine === 'oracle')
     return [
@@ -140,7 +141,7 @@ function getTemplates(engine: DbEngine) {
       { label: 'INSERT INTO', sql: "INSERT INTO tablo_adi (sutun1, sutun2)\nVALUES ('deger1', 'deger2');" },
       { label: 'UPDATE', sql: "UPDATE tablo_adi\nSET sutun1 = 'yeni_deger'\nWHERE id = 1;" },
       { label: 'DELETE', sql: 'DELETE FROM tablo_adi\nWHERE id = 1;' },
-      { label: 'PL/SQL bloğu', sql: "BEGIN\n  DBMS_OUTPUT.PUT_LINE('merhaba');\nEND;\n/" },
+      { label: L('PL/SQL bloğu'), sql: "BEGIN\n  DBMS_OUTPUT.PUT_LINE('merhaba');\nEND;\n/" },
     ]
   // MySQL: şema ön eki yok, adlar ters tırnakla
   if (engine === 'sqlite') return list.map((t) => ({ ...t, sql: t.sql.replace(/"public"\./g, '') }))
@@ -245,11 +246,11 @@ export function QueryTabView({
     // işlem açıkken başka bağlantıdan bakmak kilitte bekleyebilir
     if (inTransaction) return
     if (named.moved) {
-      setTargets((prev) => ({ ...prev, [named.id]: { reason: 'Salt okunur: arama yolu değiştirildi' } }))
+      setTargets((prev) => ({ ...prev, [named.id]: { reason: L('Salt okunur: arama yolu değiştirildi') } }))
       return
     }
     findEditTarget(connection, named.editDatabase ?? named.database, named.sql, named.result)
-      .catch((e): TargetState => ({ reason: `Salt okunur: tablo bilgisi alınamadı (${(e as Error).message})` }))
+      .catch((e): TargetState => ({ reason: L('Salt okunur: tablo bilgisi alınamadı ({0})', (e as Error).message) }))
       .then((state) => setTargets((prev) => ({ ...prev, [named.id]: state })))
   }, [activeNamed, connection, targets, inTransaction])
 
@@ -267,7 +268,7 @@ export function QueryTabView({
     })
     setPending((prev) => ({ ...prev, [named.id]: emptyPending() }))
     if (res.ok) setResults((prev) => prev.map((r) => (r.id === named.id ? { ...r, result: res } : r)))
-    else onToast('error', 'Kaydedildi ama sonuç yenilenemedi', res.error ?? undefined)
+    else onToast('error', L('Kaydedildi ama sonuç yenilenemedi'), res.error ?? undefined)
   }
 
   // ":ad" parametresi olan sorguda önce değerler sorulur
@@ -287,7 +288,7 @@ export function QueryTabView({
     if (cleaned.length === 0 || running) return
     // yeni sonuç eskisinin yerini alır; kaydedilmemiş değişiklik sessizce kaybolmasın
     if (unsaved) {
-      onToast('error', 'Önce değişiklikleri kaydedin ya da geri alın', 'Sonuçlarda kaydedilmemiş değişiklik var.')
+      onToast('error', L('Önce değişiklikleri kaydedin ya da geri alın'), L('Sonuçlarda kaydedilmemiş değişiklik var.'))
       return
     }
     setTargets({})
@@ -315,7 +316,7 @@ export function QueryTabView({
             sessionId: tabId,
           })
           if (method === 'query.execute') {
-            if (res.messages.some((m) => m.startsWith('Bağlantı yenilendi'))) forgetSession()
+            if (res.messages.some((m) => m.startsWith(L('Bağlantı yenilendi')))) forgetSession()
             setTransaction(transactionAfter(transactionRef.current, stmt, connection.engine, res.ok))
             const used = connection.engine === 'mssql' || connection.engine === 'mysql' ? /(?:^|\n)\s*use\s+[[`"]?([^\]`"\s;]+)/i.exec(stmt)?.[1] : undefined
             if (res.ok && used) usedDatabase.current = used
@@ -328,7 +329,7 @@ export function QueryTabView({
             editDatabase: usedDatabase.current ?? database,
             moved: movedSchema.current,
             id: reqId,
-            label: cleaned.length === 1 ? labelPrefix : `Sonuç ${i + 1}`,
+            label: cleaned.length === 1 ? labelPrefix : L('Sonuç {0}', i + 1),
             sqlSnippet: stmt.replace(/\s+/g, ' ').slice(0, 120),
             result: res,
           })
@@ -345,7 +346,7 @@ export function QueryTabView({
             ...context,
             sql: stmt,
             id: reqId,
-            label: cleaned.length === 1 ? labelPrefix : `Hata ${i + 1}`,
+            label: cleaned.length === 1 ? labelPrefix : L('Hata {0}', i + 1),
             sqlSnippet: stmt.replace(/\s+/g, ' ').slice(0, 120),
             result: {
               requestId: reqId,
@@ -385,12 +386,12 @@ export function QueryTabView({
   const handleEditorExecute = (sqlText: string, execMode: 'selected' | 'current' | 'all') => {
     if (execMode === 'all') {
       const list = splitSqlStatements(sqlText, connection.engine).map((s) => s.text)
-      runStatements(list.length > 0 ? list : [sqlText], 'Sonuç')
+      runStatements(list.length > 0 ? list : [sqlText], L('Sonuç'))
     } else if (execMode === 'selected') {
       const list = splitSqlStatements(sqlText, connection.engine).map((s) => s.text)
-      runStatements(list.length > 0 ? list : [sqlText], 'Seçili Sonuç')
+      runStatements(list.length > 0 ? list : [sqlText], L('Seçili Sonuç'))
     } else {
-      runStatements([sqlText], 'Sonuç')
+      runStatements([sqlText], L('Sonuç'))
     }
   }
 
@@ -413,7 +414,7 @@ export function QueryTabView({
       const file = await openSqlFile()
       if (file) onFileOpened(file.handle, file.text)
     } catch (e) {
-      onToast('error', 'Dosya açılamadı', (e as Error).message)
+      onToast('error', L('Dosya açılamadı'), (e as Error).message)
     }
   }
 
@@ -423,9 +424,9 @@ export function QueryTabView({
       if (!handle) return
       sqlHandles.set(tabId, handle)
       onFileSaved(handle.name, sql)
-      onToast('success', 'Dosya kaydedildi', handle.name)
+      onToast('success', L('Dosya kaydedildi'), handle.name)
     } catch (e) {
-      onToast('error', 'Dosya kaydedilemedi', (e as Error).message)
+      onToast('error', L('Dosya kaydedilemedi'), (e as Error).message)
     }
   }
 
@@ -485,9 +486,9 @@ export function QueryTabView({
         keywordCase: 'upper',
       })
       onSqlChange(formatted)
-      onToast('success', 'SQL formatlandı')
+      onToast('success', L('SQL formatlandı'))
     } catch (e) {
-      onToast('error', 'Formatlama başarısız', (e as Error).message)
+      onToast('error', L('Formatlama başarısız'), (e as Error).message)
     }
   }
 
@@ -499,7 +500,7 @@ export function QueryTabView({
     if (!target) return
     const plan = planRequest(connection.engine, target)
     if ('error' in plan) {
-      onToast('error', 'Plan alınamadı', plan.error)
+      onToast('error', L('Plan alınamadı'), plan.error)
       return
     }
     runStatements([plan.sql], 'Plan', connection.engine === 'mssql' ? 'query.plan' : 'query.execute')
@@ -516,19 +517,19 @@ export function QueryTabView({
         : toInsertSql(connection.engine, 'public', 'query_result', result.columns, result.rows)
     const filter =
       kind === 'csv'
-        ? 'CSV Dosyası (*.csv)|*.csv'
+        ? L('CSV Dosyası (*.csv)|*.csv')
         : kind === 'json'
-        ? 'JSON Dosyası (*.json)|*.json'
-        : 'SQL Dosyası (*.sql)|*.sql'
+        ? L('JSON Dosyası (*.json)|*.json')
+        : L('SQL Dosyası (*.sql)|*.sql')
     try {
       const res = await rpc<{ ok: boolean }>('file.save', {
         filename: `dbz_result.${kind}`,
         content,
         filter,
       })
-      if (res.ok) onToast('success', `Dışa aktarıldı (${kind.toUpperCase()})`)
+      if (res.ok) onToast('success', L('Dışa aktarıldı ({0})', kind.toUpperCase()))
     } catch (e) {
-      onToast('error', 'Dışa aktarma hatası', (e as Error).message)
+      onToast('error', L('Dışa aktarma hatası'), (e as Error).message)
     }
   }
 
@@ -541,10 +542,10 @@ export function QueryTabView({
     const name = snippetName?.trim()
     const body = (selMeta.selectionLength > 0 ? selMeta.selectedText : sql).trim()
     if (!name) return
-    if (!body) return onToast('error', 'Kaydedilecek kod yok')
+    if (!body) return onToast('error', L('Kaydedilecek kod yok'))
     setSnippets(saveSnippet({ name, sql: body }))
     setSnippetName(null)
-    onToast('success', 'Parçacık kaydedildi', name)
+    onToast('success', L('Parçacık kaydedildi'), name)
   }
 
   const insertTemplate = (tplSql: string) => {
@@ -593,7 +594,7 @@ export function QueryTabView({
                 color: mode === 'editor' ? 'var(--accent)' : 'var(--text-muted)',
               }}
             >
-              <Code2 size={12.5} /> SQL Editörü
+              <Code2 size={12.5} /> {L('SQL Editörü')}
             </button>
             {fullTools(connection.engine) && <button
               type="button"
@@ -604,7 +605,7 @@ export function QueryTabView({
                 color: mode === 'builder' ? 'var(--accent)' : 'var(--text-muted)',
               }}
             >
-              <LayoutGrid size={12.5} /> Sorgu Oluşturucu
+              <LayoutGrid size={12.5} /> {L('Sorgu Oluşturucu')}
             </button>}
           </div>
 
@@ -617,7 +618,7 @@ export function QueryTabView({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white transition-all hover:brightness-110"
                   style={{ background: 'var(--err)' }}
                 >
-                  <Square size={12} fill="currentColor" /> İptal
+                  <Square size={12} fill="currentColor" /> {L('İptal')}
                 </button>
               ) : (
                 <>
@@ -633,8 +634,8 @@ export function QueryTabView({
                     }}
                     title={
                       hasSelection
-                        ? 'Sadece seçili SQL metnini çalıştır (Ctrl+Enter / F5)'
-                        : 'İmlecin bulunduğu sorguyu çalıştır (Ctrl+Enter / F5)'
+                        ? L('Sadece seçili SQL metnini çalıştır (Ctrl+Enter / F5)')
+                        : L('İmlecin bulunduğu sorguyu çalıştır (Ctrl+Enter / F5)')
                     }
                   >
                     {hasSelection ? (
@@ -643,10 +644,10 @@ export function QueryTabView({
                       <Play size={12} fill="currentColor" />
                     )}
                     {hasSelection
-                      ? 'Seçileni Çalıştır'
+                      ? L('Seçileni Çalıştır')
                       : selMeta.totalStatements > 1 && selMeta.activeStatement
-                      ? `Sorgu #${selMeta.activeStatement.index}'i Çalıştır`
-                      : 'Çalıştır'}
+                      ? L('Sorgu #{0}\'i Çalıştır', selMeta.activeStatement.index)
+                      : L('Çalıştır')}
                     <span className="text-[10px] opacity-80 font-mono-sql ml-0.5">F5</span>
                   </button>
 
@@ -656,10 +657,10 @@ export function QueryTabView({
                       onClick={handleRunAll}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border transition-colors hover:bg-[var(--bg-hover)]"
                       style={{ borderColor: 'var(--border-strong)', color: 'var(--text)' }}
-                      title="Tüm sorguları sırayla çalıştır ve ayrı sonuç sekmelerinde göster (Ctrl+Shift+Enter)"
+                      title={L('Tüm sorguları sırayla çalıştır ve ayrı sonuç sekmelerinde göster (Ctrl+Shift+Enter)')}
                     >
                       <ListOrdered size={13} style={{ color: 'var(--accent)' }} />
-                      Tümünü Çalıştır ({selMeta.totalStatements})
+                      {L('Tümünü Çalıştır (')}{selMeta.totalStatements})
                     </button>
                   )}
                 </>
@@ -676,7 +677,7 @@ export function QueryTabView({
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
                   style={{ color: 'var(--text-secondary)' }}
                 >
-                  <FileText size={13} /> Şablonlar <ChevronDown size={11} />
+                  <FileText size={13} /> {L('Şablonlar')} <ChevronDown size={11} />
                 </button>
                 {showTemplates && (
                   <div
@@ -695,26 +696,26 @@ export function QueryTabView({
                       </button>
                     ))}
                     <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
-                    <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase" style={{ color: 'var(--text-dim)' }}>Parçacıklarım</div>
+                    <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase" style={{ color: 'var(--text-dim)' }}>{L('Parçacıklarım')}</div>
                     {snippets.map((s) => (
                       <div key={s.name} className="flex items-center rounded-lg hover:bg-[var(--bg-hover)]">
                         <button type="button" onClick={() => insertTemplate(s.sql)} title={s.sql} className="flex-1 min-w-0 truncate text-left px-2.5 py-1.5 text-[12px]">
                           {s.name}
                         </button>
-                        <button type="button" title={`${s.name} parçacığını sil`} onClick={() => setSnippets(deleteSnippet(s.name))} className="px-2 py-1.5 opacity-50 hover:opacity-100">
+                        <button type="button" title={L('{0} parçacığını sil', s.name)} onClick={() => setSnippets(deleteSnippet(s.name))} className="px-2 py-1.5 opacity-50 hover:opacity-100">
                           <X size={11} />
                         </button>
                       </div>
                     ))}
                     {snippetName === null ? (
                       <button type="button" onClick={() => setSnippetName('')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]" style={{ color: 'var(--accent)' }}>
-                        + {hasSelection ? 'Seçimi' : 'Sorguyu'} parçacık olarak kaydet…
+                        + {hasSelection ? L('Seçimi') : L('Sorguyu')} {L('parçacık olarak kaydet…')}
                       </button>
                     ) : (
                       <input
                         autoFocus
-                        aria-label="Parçacık adı"
-                        placeholder="Ad yazıp Enter"
+                        aria-label={L('Parçacık adı')}
+                        placeholder={L('Ad yazıp Enter')}
                         className="w-full px-2.5 py-1.5 rounded-lg text-[12px] outline-none border"
                         style={{ background: 'var(--bg-editor)', borderColor: 'var(--accent)' }}
                         value={snippetName}
@@ -736,7 +737,7 @@ export function QueryTabView({
                 disabled={running}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
                 style={{ color: 'var(--text-secondary)' }}
-                title="Yürütme planını göster (sorgu çalıştırılmaz)"
+                title={L('Yürütme planını göster (sorgu çalıştırılmaz)')}
               >
                 <Zap size={13} /> Plan
               </button>)}
@@ -747,16 +748,16 @@ export function QueryTabView({
                 onClick={handleFormat}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-secondary)' }}
-                title="SQL Formatla (Ctrl+Shift+F)"
+                title={L('SQL Formatla (Ctrl+Shift+F)')}
               >
-                <Sparkles size={13} /> Formatla
+                <Sparkles size={13} /> {L('Formatla')}
               </button>)}
 
               <button
                 type="button"
                 onClick={() => void openFile()}
-                aria-label="SQL dosyası aç"
-                title="SQL dosyası aç (Ctrl+O)"
+                aria-label={L('SQL dosyası aç')}
+                title={L('SQL dosyası aç (Ctrl+O)')}
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-secondary)' }}
               >
@@ -765,12 +766,12 @@ export function QueryTabView({
               <button
                 type="button"
                 onClick={() => void saveFile(!sqlHandles.has(tabId))}
-                aria-label="SQL dosyasına kaydet"
-                title="SQL dosyasına kaydet (Ctrl+Shift+S: farklı kaydet)"
-                className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]"
+                aria-label={L('SQL dosyasına kaydet')}
+                title={L('SQL dosyasına kaydet (Ctrl+Shift+S: farklı kaydet)')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium whitespace-nowrap hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                <FileDown size={14} />
+                <FileDown size={13} /> {L('Dosyaya Kaydet')}
               </button>
 
               <button
@@ -778,9 +779,9 @@ export function QueryTabView({
                 onClick={() => onSaveQuery(sql)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-secondary)' }}
-                title="Sorguyu Kaydet (Ctrl+S)"
+                title={L('Sorguyu Kaydet (Ctrl+S)')}
               >
-                <Bookmark size={13} /> Kaydet
+                <Bookmark size={13} /> {L('Kaydet')}
               </button>
             </>
           )}
@@ -796,9 +797,9 @@ export function QueryTabView({
 
           {inTransaction && (
             <div data-open-transaction className="flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg text-[11.5px] font-semibold" style={{ color: 'var(--warn)', border: '1px solid var(--warn)' }}>
-              <span className="whitespace-nowrap mr-1">İşlem açık</span>
-              <button type="button" disabled={running} onClick={() => runStatements(['COMMIT'], 'Sonuç')} className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40" style={{ color: 'var(--ok)' }}>COMMIT</button>
-              <button type="button" disabled={running} onClick={() => runStatements(['ROLLBACK'], 'Sonuç')} className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40" style={{ color: 'var(--err)' }}>ROLLBACK</button>
+              <span className="whitespace-nowrap mr-1">{L('İşlem açık')}</span>
+              <button type="button" disabled={running} onClick={() => runStatements(['COMMIT'], L('Sonuç'))} className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40" style={{ color: 'var(--ok)' }}>COMMIT</button>
+              <button type="button" disabled={running} onClick={() => runStatements(['ROLLBACK'], L('Sonuç'))} className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40" style={{ color: 'var(--err)' }}>ROLLBACK</button>
             </div>
           )}
 
@@ -806,7 +807,7 @@ export function QueryTabView({
             value={database}
             onChange={(e) => {
               // veritabanı değişince sekmenin bağlantısı yenilenir, açık işlem geri alınır
-              if (inTransaction) onToast('error', 'Önce işlemi bitirin', 'COMMIT ya da ROLLBACK çalıştırın.')
+              if (inTransaction) onToast('error', L('Önce işlemi bitirin'), L('COMMIT ya da ROLLBACK çalıştırın.'))
               else onDatabaseChange(e.target.value)
             }}
             className="px-2 py-1 rounded-lg text-[11.5px] font-mono-sql outline-none border"
@@ -830,7 +831,7 @@ export function QueryTabView({
           <select
             value={maxRows}
             onChange={(e) => setMaxRows(Number(e.target.value))}
-            title="Maksimum satır limiti"
+            title={L('Maksimum satır limiti')}
             className="px-2 py-1 rounded-lg text-[11.5px] outline-none border tabular-nums"
             style={{
               background: 'var(--bg-editor)',
@@ -838,11 +839,11 @@ export function QueryTabView({
               color: 'var(--text-secondary)',
             }}
           >
-            <option value={100}>100 satır</option>
-            <option value={500}>500 satır</option>
-            <option value={1000}>1.000 satır</option>
-            <option value={5000}>5.000 satır</option>
-            <option value={0}>Limitsiz</option>
+            <option value={100}>{L('100 satır')}</option>
+            <option value={500}>{L('500 satır')}</option>
+            <option value={1000}>{L('1.000 satır')}</option>
+            <option value={5000}>{L('5.000 satır')}</option>
+            <option value={0}>{L('Limitsiz')}</option>
           </select>
         </div>
       </div>
@@ -868,12 +869,12 @@ export function QueryTabView({
               engine={connection.engine}
               completions={completions}
               onRunSql={(generated) => {
-                runStatements([generated], 'Oluşturucu')
+                runStatements([generated], L('Oluşturucu'))
               }}
               onSendToEditor={(generated) => {
                 onSqlChange(sql.trim() ? `${sql.trimEnd()}\n\n${generated}` : generated)
                 setMode('editor')
-                onToast('success', 'SQL editöre aktarıldı')
+                onToast('success', L('SQL editöre aktarıldı'))
               }}
             />
           )}
@@ -887,20 +888,20 @@ export function QueryTabView({
             style={{ background: 'var(--bg-chrome)', borderColor: 'var(--border)', color: 'var(--text-dim)' }}
           >
             <div className="flex items-center gap-3">
-              <span>Satır {selMeta.cursorLine}, Sütun {selMeta.cursorCol}</span>
+              <span>{lang === 'en' ? 'Line' : 'Satır'} {selMeta.cursorLine}{L(', Sütun')} {selMeta.cursorCol}</span>
               {selMeta.totalStatements > 0 && (
                 <span>
-                  {selMeta.totalStatements} sorgu
+                  {selMeta.totalStatements} {L('sorgu')}
                   {selMeta.activeStatement && selMeta.totalStatements > 1 && ` • Aktif: #${selMeta.activeStatement.index}`}
                 </span>
               )}
               {hasSelection && (
                 <span className="font-semibold" style={{ color: 'var(--accent)' }}>
-                  ● {selMeta.selectionLength.toLocaleString('tr-TR')} karakter seçili (F5 ile sadece seçili çalışır)
+                  ● {selMeta.selectionLength.toLocaleString(locale)} {L('karakter seçili (F5 ile sadece seçili çalışır)')}
                 </span>
               )}
             </div>
-            <span className="hidden sm:inline">Sağ tık: Seçili / Aktif / Tümünü Çalıştır</span>
+            <span className="hidden sm:inline">{L('Sağ tık: Seçili / Aktif / Tümünü Çalıştır')}</span>
           </div>
         )}
       </div>
@@ -956,25 +957,25 @@ export function QueryTabView({
               active={resultView === 'grid'}
               onClick={() => setResultView('grid')}
               icon={<Table2 size={12.5} />}
-              label="Sonuçlar"
-              badge={result?.columns.length ? result.rowCount.toLocaleString('tr-TR') : undefined}
+              label={L('Sonuçlar')}
+              badge={result?.columns.length ? result.rowCount.toLocaleString(locale) : undefined}
             />
             <SubTabBtn
               active={resultView === 'messages'}
               onClick={() => setResultView('messages')}
               icon={<Terminal size={12.5} />}
-              label="Mesajlar"
+              label={L('Mesajlar')}
               errorDot={Boolean(result && !result.ok)}
             />
             {planTree ? (
-              <SubTabBtn active={resultView === 'plan'} onClick={() => setResultView('plan')} icon={<Zap size={12.5} />} label="Görsel plan" />
+              <SubTabBtn active={resultView === 'plan'} onClick={() => setResultView('plan')} icon={<Zap size={12.5} />} label={L('Görsel plan')} />
             ) : null}
             {result?.columns.length ? (
               <SubTabBtn
                 active={resultView === 'chart'}
                 onClick={() => setResultView('chart')}
                 icon={<BarChart3 size={12.5} />}
-                label="Grafik"
+                label={L('Grafik')}
               />
             ) : null}
             {result?.columns.length ? (
@@ -990,7 +991,7 @@ export function QueryTabView({
               <div className="flex items-center gap-2 ml-3 text-[11px] tabular-nums">
                 {running ? (
                   <span className="inline-flex items-center gap-1" style={{ color: 'var(--accent)' }}>
-                    <Loader2 size={12} className="animate-spin" /> Çalışıyor…
+                    <Loader2 size={12} className="animate-spin" /> {L('Çalışıyor…')}
                   </span>
                 ) : result.ok ? (
                   <span className="inline-flex items-center gap-1" style={{ color: 'var(--ok)' }}>
@@ -998,7 +999,7 @@ export function QueryTabView({
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1" style={{ color: 'var(--err)' }}>
-                    <AlertTriangle size={12} /> {result.cancelled ? 'İptal' : 'Hata'}
+                    <AlertTriangle size={12} /> {result.cancelled ? L('İptal') : L('Hata')}
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
@@ -1009,7 +1010,7 @@ export function QueryTabView({
                     className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
                     style={{ background: 'var(--warn-soft)', color: 'var(--warn)' }}
                   >
-                    Limit uygulandı
+                    {L('Limit uygulandı')}
                   </span>
                 )}
               </div>
@@ -1027,7 +1028,7 @@ export function QueryTabView({
                 <input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Sonuçlarda ara..."
+                  placeholder={L('Sonuçlarda ara...')}
                   className="pl-6 pr-2 py-1 w-[160px] rounded-lg text-[11.5px] outline-none border"
                   style={{
                     background: 'var(--bg-editor)',
@@ -1047,7 +1048,7 @@ export function QueryTabView({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium border hover:bg-[var(--bg-hover)]"
                   style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
                 >
-                  <Download size={12} /> Dışa Aktar
+                  <Download size={12} /> {L('Dışa Aktar')}
                 </button>
                 {showExport && (
                   <div
@@ -1063,7 +1064,7 @@ export function QueryTabView({
                       }}
                       className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]"
                     >
-                      Excel'e aktar…
+                      {L('Excel\'e aktar…')}
                     </button>
                     {(['csv', 'json', 'sql'] as const).map((k) => (
                       <button
@@ -1072,7 +1073,7 @@ export function QueryTabView({
                         onClick={() => handleExport(k)}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]"
                       >
-                        {k === 'csv' ? 'CSV olarak kaydet' : k === 'json' ? 'JSON olarak kaydet' : 'INSERT SQL kaydet'}
+                        {k === 'csv' ? L('CSV olarak kaydet') : k === 'json' ? L('JSON olarak kaydet') : L('INSERT SQL kaydet')}
                       </button>
                     ))}
                   </div>
@@ -1088,10 +1089,10 @@ export function QueryTabView({
             <div className="flex flex-col items-center justify-center h-full gap-2 text-center px-4" style={{ color: 'var(--text-muted)' }}>
               <Play size={22} className="opacity-30" />
               <div className="text-[12.5px]">
-                Bir bölümü seçip <strong style={{ color: 'var(--accent)' }}>Seçileni Çalıştır</strong> diyebilir, ya da imlecin olduğu sorguyu <kbd className="px-1.5 py-0.5 rounded text-[11px] font-mono-sql" style={{ background: 'var(--bg-elevated)' }}>F5</kbd> ile çalıştırabilirsiniz.
+                {L('Bir bölümü seçip')} <strong style={{ color: 'var(--accent)' }}>{L('Seçileni Çalıştır')}</strong> {L('diyebilir, ya da imlecin olduğu sorguyu')} <kbd className="px-1.5 py-0.5 rounded text-[11px] font-mono-sql" style={{ background: 'var(--bg-elevated)' }}>F5</kbd> {L('ile çalıştırabilirsiniz.')}
               </div>
               <div className="text-[11.5px] opacity-75">
-                Kod yazmadan sorgu hazırlamak için üstteki <strong>Sorgu Oluşturucu</strong> sekmesine geçin.
+                {L('Kod yazmadan sorgu hazırlamak için üstteki')} <strong>{L('Sorgu Oluşturucu')}</strong> {L('sekmesine geçin.')}
               </div>
             </div>
           ) : resultView === 'plan' && planTree ? (
@@ -1119,7 +1120,7 @@ export function QueryTabView({
                 <div className="flex flex-col h-full overflow-hidden">
                   {state && (
                     <div className="px-3 py-1 text-[11.5px] border-b shrink-0" style={{ color: 'var(--text-dim)', borderColor: 'var(--border)', background: 'var(--bg-chrome)' }}>
-                      {'reason' in state ? state.reason : 'Salt okunur: açık işlem var'}
+                      {'reason' in state ? state.reason : L('Salt okunur: açık işlem var')}
                     </div>
                   )}
                   <div className="flex-1 min-h-0">
@@ -1143,7 +1144,7 @@ export function QueryTabView({
               style={{ background: 'var(--bg-editor)', color: 'var(--text-secondary)' }}
             >
               {toJson(result.columns, result.rows.slice(0, 200))}
-              {result.rows.length > 200 ? `\n\n/* İlk 200 / ${result.rows.length} satır gösteriliyor */` : ''}
+              {result.rows.length > 200 ? L('\n\n/* İlk 200 / {0} satır gösteriliyor */', result.rows.length) : ''}
             </pre>
           ) : result ? (
             <div className="p-4 h-full overflow-auto space-y-3 select-text">
@@ -1162,9 +1163,9 @@ export function QueryTabView({
                   }}
                 >
                   <div className="font-sans font-semibold mb-1 flex items-center gap-1.5">
-                    <AlertTriangle size={14} /> Sorgu Hatası
-                    {result.errorLine ? ` (Satır ${result.errorLine})` : ''}
-                    {result.errorPosition ? ` (Konum ${result.errorPosition})` : ''}
+                    <AlertTriangle size={14} /> {L('Sorgu Hatası')}
+                    {result.errorLine ? L(' (Satır {0})', result.errorLine) : ''}
+                    {result.errorPosition ? L(' (Konum {0})', result.errorPosition) : ''}
                   </div>
                   {result.error}
                 </div>
@@ -1185,13 +1186,13 @@ export function QueryTabView({
       {risky && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(3,6,12,0.65)' }}>
           <div role="alertdialog" className="w-full max-w-[560px] rounded-2xl p-4 space-y-3 text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
-            <h3 className="text-[14px] font-semibold">WHERE koşulu yok</h3>
+            <h3 className="text-[14px] font-semibold">{L('WHERE koşulu yok')}</h3>
             <div style={{ color: 'var(--err)' }}>
-              Emin misin? Bu komut tablodaki <strong>tüm satırları</strong> etkiler ({connection.name} › {database}).
+              {L('Emin misin? Bu komut tablodaki')} <strong>{L('tüm satırları')}</strong> {L('etkiler (')}{connection.name} › {database}).
             </div>
             <pre className="max-h-[160px] overflow-auto select-text whitespace-pre-wrap font-mono-sql text-[11.5px]">{risky.found.join(';\n\n')}</pre>
             <div className="flex justify-end gap-2">
-              <button type="button" autoFocus onClick={() => setRisky(null)} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">Vazgeç</button>
+              <button type="button" autoFocus onClick={() => setRisky(null)} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">{L('Vazgeç')}</button>
               <button
                 type="button"
                 onClick={() => {
@@ -1201,7 +1202,7 @@ export function QueryTabView({
                 className="px-3 py-1.5 rounded-lg font-semibold text-white"
                 style={{ background: 'var(--err)' }}
               >
-                Yine de çalıştır
+                {L('Yine de çalıştır')}
               </button>
             </div>
           </div>

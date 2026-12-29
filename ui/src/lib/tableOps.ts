@@ -4,6 +4,7 @@ import { dbQuery } from './dbQuery'
 import { createTableSql, indexSql, literal, readTable, readTriggers, selectExpr, Column, Endpoint, Table } from './transfer'
 import { mysqlCreateTable } from './transferMysql'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 export interface TableRef {
   conn: ConnectionProfile
@@ -52,7 +53,7 @@ export async function duplicateTable(t: TableRef, newName: string, withData: boo
   if (e === 'sqlite') {
     const create = String((await sqliteObjects(t))[0]?.[1] ?? '')
     const renamed = create.replace(/^CREATE TABLE\s+("(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|[^\s(]+)/i, () => `CREATE TABLE ${target}`)
-    if (renamed === create) throw new Error('Tablo tanımı okunamadı.')
+    if (renamed === create) throw new Error(L('Tablo tanımı okunamadı.'))
     await run(t, renamed)
     if (withData) await run(t, `INSERT INTO ${target} SELECT * FROM ${source}`)
     return
@@ -115,7 +116,7 @@ export async function dumpTableSql(t: TableRef, withData: boolean, later?: strin
   const local = (schema: string, name: string) =>
     e === 'mysql' && schema === t.schema ? quoteIdent(name, e) : `${quoteIdent(schema, e)}.${quoteIdent(name, e)}`
   const target = local(t.schema, t.name)
-  const out: string[] = [`-- ${t.database}.${t.schema}.${t.name} (${withData ? 'yapı ve veri' : 'yalnızca yapı'})`]
+  const out: string[] = [`-- ${t.database}.${t.schema}.${t.name} (${withData ? L('yapı ve veri') : L('yalnızca yapı')})`]
   // SQL Server'da her adım ayrı GO grubudur
   const add = (sql: string, list = out) => {
     const s = sql.trim()

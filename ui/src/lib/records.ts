@@ -1,5 +1,6 @@
 // JSON ve XML kayıtlarını içe aktarma sayfasına çevirir. İlk satır alan adlarıdır.
 import type { Sheet, SheetCell } from './sheetRows'
+import { L } from '../i18n'
 
 const cell = (v: unknown): SheetCell =>
   v === null || v === undefined ? null : typeof v === 'object' ? JSON.stringify(v) : (v as string | number | boolean)
@@ -16,14 +17,14 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 export function readJson(text: string, name: string): Sheet {
   let data: unknown = JSON.parse(text.replace(/^\uFEFF/, ''))
   if (isObject(data)) data = Object.values(data).find(Array.isArray) ?? [data]
-  if (!Array.isArray(data) || !data.every(isObject)) throw new Error('JSON dosyası nesnelerden oluşan bir dizi olmalı.')
+  if (!Array.isArray(data) || !data.every(isObject)) throw new Error(L('JSON dosyası nesnelerden oluşan bir dizi olmalı.'))
   return toSheet(name, data)
 }
 
 /** Kök öğenin her alt öğesi bir kayıttır; alanlar alt öğeler ve özniteliklerdir. */
 export function readXml(text: string, name: string): Sheet {
   const doc = new DOMParser().parseFromString(text, 'application/xml')
-  if (doc.getElementsByTagName('parsererror').length) throw new Error('XML dosyası okunamadı.')
+  if (doc.getElementsByTagName('parsererror').length) throw new Error(L('XML dosyası okunamadı.'))
   const records = Array.from(doc.documentElement.children).map((item) => {
     const record: Record<string, unknown> = {}
     for (const a of Array.from(item.attributes)) record[a.name] = a.value

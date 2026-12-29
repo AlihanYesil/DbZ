@@ -1,4 +1,5 @@
 import { CellValue, ConnectionProfile, DbEngine, ResultColumn } from '../types/db'
+import { L, locale } from '../i18n'
 
 export function formatBytes(bytes?: number | null): string {
   if (bytes == null || isNaN(bytes)) return '—'
@@ -17,7 +18,7 @@ export function formatNumber(num?: number | null): string {
   if (num == null || isNaN(num)) return '—'
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`
   if (num >= 10_000) return `${(num / 1_000).toFixed(1)}K`
-  return num.toLocaleString('tr-TR')
+  return num.toLocaleString(locale)
 }
 
 export const ENGINES: Record<DbEngine, { label: string; short: string; port: number; database: string; user: string; color: string; css: string }> = {
@@ -254,13 +255,13 @@ export function parseConnectionString(raw: string): Partial<ConnectionProfile> |
 }
 
 export const CONNECTION_COLORS = [
-  { label: 'Gökyüzü', value: '#38bdf8' },
-  { label: 'İndigo', value: '#818cf8' },
-  { label: 'Zümrüt', value: '#34d399' },
-  { label: 'Kehribar', value: '#fbbf24' },
-  { label: 'Mercan', value: '#fb7185' },
-  { label: 'Mor', value: '#c084fc' },
-  { label: 'Turkuaz', value: '#2dd4bf' },
+  { label: L('Gökyüzü'), value: '#38bdf8' },
+  { label: L('İndigo'), value: '#818cf8' },
+  { label: L('Zümrüt'), value: '#34d399' },
+  { label: L('Kehribar'), value: '#fbbf24' },
+  { label: L('Mercan'), value: '#fb7185' },
+  { label: L('Mor'), value: '#c084fc' },
+  { label: L('Turkuaz'), value: '#2dd4bf' },
   { label: 'Slate', value: '#94a3b8' },
 ]
 
@@ -268,13 +269,13 @@ export function formatRelativeTime(iso?: string): string {
   if (!iso) return ''
   const diff = Math.max(0, Date.now() - new Date(iso).getTime())
   const sec = Math.floor(diff / 1000)
-  if (sec < 60) return 'Az önce'
+  if (sec < 60) return L('Az önce')
   const min = Math.floor(sec / 60)
-  if (min < 60) return `${min} dk önce`
+  if (min < 60) return L('{0} dk önce', min)
   const hr = Math.floor(min / 60)
-  if (hr < 24) return `${hr} sa önce`
+  if (hr < 24) return L('{0} sa önce', hr)
   const d = Math.floor(hr / 24)
-  return `${d} gün önce`
+  return L('{0} gün önce', d)
 }
 
 export function tryFormatJson(value: string): string | null {

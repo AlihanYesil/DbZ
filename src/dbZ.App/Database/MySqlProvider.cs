@@ -313,7 +313,7 @@ public sealed class MySqlProvider : IDatabaseProvider
             MySqlInfoMessageEventHandler info = (_, e) => { foreach (var error in e.Errors) result.Messages.Add(error.Message); };
             conn.InfoMessage += info;
             lease.OnRelease(() => conn.InfoMessage -= info);
-            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.");
+            if (lease.Renewed) result.Messages.Add(Msg.T("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.", "Connection renewed: the open transaction and temporary tables were lost."));
             await using var cmd = new MySqlCommand(sql, conn) { CommandTimeout = 0 };
             try
             {
@@ -337,12 +337,12 @@ public sealed class MySqlProvider : IDatabaseProvider
                 // Yarım kalan işlem hemen geri alınır; içe aktarmada Excel satır numarası eklenir
                 var row = await RecoverAsync(conn);
                 if (row == null) throw;
-                throw new InvalidOperationException($"Excel satır {row}: {ex.Message}", ex);
+                throw new InvalidOperationException(Msg.T($"Excel satır {row}: {ex.Message}", $"Excel row {row}: {ex.Message}"), ex);
             }
             result.ElapsedMs = sw.ElapsedMilliseconds;
             result.Messages.Add(result.Columns.Count > 0
-                ? $"{result.RowCount:N0} satır döndü ({result.ElapsedMs} ms){(result.Truncated ? " — limit uygulandı" : "")}"
-                : $"Komut başarıyla çalıştırıldı ({result.ElapsedMs} ms){(result.AffectedRows >= 0 ? $" • {result.AffectedRows:N0} satır etkilendi" : "")}");
+                ? Msg.Rows(result.RowCount, result.ElapsedMs, result.Truncated)
+                : Msg.Done(result.ElapsedMs, result.AffectedRows));
             return result;
         }
         catch (Exception ex)
@@ -354,7 +354,7 @@ public sealed class MySqlProvider : IDatabaseProvider
                 Ok = false,
                 Cancelled = cancelled,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Error = cancelled ? "Sorgu iptal edildi." : ex.Message,
+                Error = cancelled ? Msg.T("Sorgu iptal edildi.", "Query cancelled.") : ex.Message,
             };
         }
     }

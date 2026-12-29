@@ -4,6 +4,7 @@ import { ConnectionProfile, DbObjectInfo, QueryResult } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { dbQuery } from '../lib/dbQuery'
 import { callSql, ObjectRef, ParamValue, Signature, signature } from '../lib/routines'
+import { L } from '../i18n'
 
 /** Fonksiyon / prosedürü parametrelerini sorarak çalıştırır. */
 export function RunRoutineDialog({
@@ -47,7 +48,7 @@ export function RunRoutineDialog({
     try {
       const res = await rpc<QueryResult>('query.execute', { connectionId: connection.id, database, sql, maxRows: 500, requestId: `run_${Date.now()}` })
       if (res.ok) setResult(res)
-      else setError(res.error || 'Sorgu başarısız')
+      else setError(res.error || L('Sorgu başarısız'))
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -66,45 +67,45 @@ export function RunRoutineDialog({
         style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
       >
         <div className="flex items-center gap-2 px-5 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
-          <h3 className="text-[15px] font-semibold truncate">Çalıştır: {obj.name.split('(')[0]}</h3>
-          <button type="button" title="Kapat" onClick={onClose} className="ml-auto p-1.5 rounded-lg hover:bg-[var(--bg-hover)]">
+          <h3 className="text-[15px] font-semibold truncate">{L('Çalıştır:')} {obj.name.split('(')[0]}</h3>
+          <button type="button" title={L('Kapat')} onClick={onClose} className="ml-auto p-1.5 rounded-lg hover:bg-[var(--bg-hover)]">
             <X size={15} />
           </button>
         </div>
 
         <div className="px-5 py-3 space-y-3 overflow-auto">
           {!sig && !error && <Loader2 size={16} className="animate-spin" />}
-          {sig?.params.length === 0 && <div className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>Parametresi yok.</div>}
+          {sig?.params.length === 0 && <div className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>{L('Parametresi yok.')}</div>}
           {sig?.params.map((p, i) => (
             <div key={i} className="grid grid-cols-[220px_1fr_auto] items-center gap-2 text-[12px]">
               <div className="min-w-0">
                 <div className="font-mono-sql truncate">{p.name || `$${i + 1}`}</div>
                 <div className="text-[11px] truncate" style={{ color: 'var(--text-dim)' }}>
                   {p.type}
-                  {p.mode !== 'in' && ` • ${p.mode === 'out' ? 'çıktı' : 'giriş / çıktı'}`}
+                  {p.mode !== 'in' && ` • ${p.mode === 'out' ? L('çıktı') : L('giriş / çıktı')}`}
                 </div>
               </div>
               <input
                 autoFocus={i === 0}
-                aria-label={p.name || `parametre ${i + 1}`}
+                aria-label={p.name || L('parametre {0}', i + 1)}
                 value={values[i]?.state === 'value' ? values[i].value : ''}
-                placeholder={p.mode === 'out' ? 'sonuçta gösterilir' : values[i]?.state === 'null' ? 'NULL' : values[i]?.state === 'default' ? 'varsayılan' : ''}
+                placeholder={p.mode === 'out' ? L('sonuçta gösterilir') : values[i]?.state === 'null' ? 'NULL' : values[i]?.state === 'default' ? L('varsayılan') : ''}
                 disabled={p.mode === 'out'}
                 onChange={(e) => set(i, { value: e.target.value, state: 'value' })}
                 className={`${field} font-mono-sql min-w-0`}
                 style={fieldStyle}
               />
               <select
-                aria-label={`${p.name || i + 1} türü`}
+                aria-label={L('{0} türü', p.name || i + 1)}
                 value={values[i]?.state ?? 'value'}
                 disabled={p.mode === 'out'}
                 onChange={(e) => set(i, { state: e.target.value as ParamValue['state'] })}
                 className={field}
                 style={fieldStyle}
               >
-                <option value="value">Değer</option>
+                <option value="value">{L('Değer')}</option>
                 <option value="null">NULL</option>
-                {p.mode === 'in' && connection.engine !== 'mysql' && <option value="default">Varsayılan</option>}
+                {p.mode === 'in' && connection.engine !== 'mysql' && <option value="default">{L('Varsayılan')}</option>}
               </select>
             </div>
           ))}
@@ -153,10 +154,10 @@ export function RunRoutineDialog({
             }}
             className="mr-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] hover:bg-[var(--bg-hover)] disabled:opacity-40"
           >
-            <FileCode2 size={13} /> Sorgu olarak aç
+            <FileCode2 size={13} /> {L('Sorgu olarak aç')}
           </button>
           <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded-xl text-[12px] hover:bg-[var(--bg-hover)]">
-            Kapat
+            {L('Kapat')}
           </button>
           <button
             type="submit"
@@ -164,7 +165,7 @@ export function RunRoutineDialog({
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-[12px] font-semibold text-white disabled:opacity-40"
             style={{ background: 'var(--accent-solid)' }}
           >
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Çalıştır
+            {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} {L('Çalıştır')}
           </button>
         </div>
       </form>

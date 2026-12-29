@@ -1,5 +1,6 @@
 import { QueryResult } from '../types/db'
 import { normalizeResult } from './values'
+import { L } from '../i18n'
 
 declare global {
   interface Window {
@@ -32,7 +33,7 @@ function ensureListener() {
       if (!req) return
       pending.delete(payload.id)
       if (payload.ok) req.resolve(payload.data)
-      else req.reject(new Error(payload.error || 'Bilinmeyen hata'))
+      else req.reject(new Error(payload.error || L('Bilinmeyen hata')))
     } catch {
       // ignore malformed frames
     }
@@ -91,7 +92,7 @@ function browserFallback<T>(method: string, params?: Record<string, unknown>): P
       return Promise.resolve({ ok: true } as T)
     default:
       return Promise.reject(
-        new Error('Veritabanı bağlantısı için dbZ masaüstü uygulamasını (.exe) çalıştırın.')
+        new Error(L('Veritabanı bağlantısı için dbZ masaüstü uygulamasını (.exe) çalıştırın.'))
       )
   }
 }

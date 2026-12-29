@@ -30,7 +30,7 @@ public sealed class SshTunnels : IDisposable
     {
         if (!profile.UseSsh || profile.Engine == "sqlite") return profile;
         if (profile.Host.Contains('\\'))
-            throw new InvalidOperationException("SSH tünelinde \"sunucu\\instance\" adı kullanılamaz; sunucu adını ve port numarasını yazın.");
+            throw new InvalidOperationException(Msg.T("SSH tünelinde \"sunucu\\instance\" adı kullanılamaz; sunucu adını ve port numarasını yazın.", "A \"server\\instance\" name cannot be used with an SSH tunnel; enter the server name and port number."));
 
         // kaydedilmemiş (test) profiller birbirine karışmasın
         var key = string.IsNullOrEmpty(profile.Id) ? "test" : profile.Id;
@@ -59,7 +59,7 @@ public sealed class SshTunnels : IDisposable
     private static async Task<Tunnel> OpenAsync(ConnectionProfile p, string settings, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(p.SshHost) || string.IsNullOrWhiteSpace(p.SshUser))
-            throw new InvalidOperationException("SSH sunucusu ve kullanıcı adı gerekli.");
+            throw new InvalidOperationException(Msg.T("SSH sunucusu ve kullanıcı adı gerekli.", "SSH server and user name are required."));
 
         var methods = new List<AuthenticationMethod>();
         if (!string.IsNullOrWhiteSpace(p.SshKeyPath))
@@ -71,7 +71,7 @@ public sealed class SshTunnels : IDisposable
             }
             catch (SshPassPhraseNullOrEmptyException)
             {
-                throw new InvalidOperationException("SSH anahtarı parolalı; anahtar parolasını yazın.");
+                throw new InvalidOperationException(Msg.T("SSH anahtarı parolalı; anahtar parolasını yazın.", "The SSH key has a passphrase; enter it."));
             }
             methods.Add(new PrivateKeyAuthenticationMethod(p.SshUser, file));
         }
@@ -112,8 +112,8 @@ public sealed class SshTunnels : IDisposable
             client.Dispose();
             if (!string.IsNullOrEmpty(p.SshHostKey) && seen != "" && seen != p.SshHostKey)
                 throw new InvalidOperationException(
-                    $"SSH sunucu anahtarı değişmiş! Kayıtlı: {p.SshHostKey}, gelen: {seen}. " +
-                    "Sunucu yeniden kurulmadıysa bağlanmayın; kurulduysa bağlantı ayarında \"Kayıtlı sunucu anahtarını unut\" deyin.");
+                    Msg.T($"SSH sunucu anahtarı değişmiş! Kayıtlı: {p.SshHostKey}, gelen: {seen}. ", $"The SSH server key has changed! Saved: {p.SshHostKey}, received: {seen}. ") +
+                    Msg.T("Sunucu yeniden kurulmadıysa bağlanmayın; kurulduysa bağlantı ayarında \"Kayıtlı sunucu anahtarını unut\" deyin.", "Do not connect unless the server was reinstalled; if it was, choose \"Forget the saved server key\" in the connection settings."));
             throw new InvalidOperationException("SSH: " + ex.Message, ex);
         }
     }

@@ -63,6 +63,7 @@ import type { ImportPreset } from './ImportModal'
 import { saveBinary } from '../lib/saveFile'
 import { dropTable, duplicateTable, dumpTableSql, emptyTable, renameTable, truncateTable, TableRef } from '../lib/tableOps'
 import { createSchema, dropDatabase, isSystemDatabase, maintenanceDatabase, maintenanceTasks, MaintenanceTask } from '../lib/dbAdmin'
+import { L } from '../i18n'
 
 /** Başka bir ekrandan (tablo listesi sekmesi) tablo menüsünü açma isteği */
 export interface TableMenuRequest {
@@ -207,7 +208,7 @@ export function ExplorerSidebar({
       const dbs = await rpc<DatabaseInfo[]>('schema.databases', { connectionId: conn.id })
       onDatabasesLoaded(conn.id, dbs)
     } catch (e) {
-      onToast('error', `${conn.name} bağlantısı kurulamadı`, (e as Error).message)
+      onToast('error', L('{0} bağlantısı kurulamadı', conn.name), (e as Error).message)
     } finally {
       setKeyLoading(key, false)
     }
@@ -221,7 +222,7 @@ export function ExplorerSidebar({
       setSchemasMap((prev) => ({ ...prev, [key]: schemas }))
       if (conn.engine === 'mysql' || conn.engine === 'sqlite' || conn.engine === 'mongodb') await loadObjects(conn, dbName, dbName)
     } catch (e) {
-      onToast('error', `${dbName} şemaları okunamadı`, (e as Error).message)
+      onToast('error', L('{0} şemaları okunamadı', dbName), (e as Error).message)
     } finally {
       setKeyLoading(key, false)
     }
@@ -239,7 +240,7 @@ export function ExplorerSidebar({
       setObjectsMap((prev) => ({ ...prev, [key]: objs }))
       onObjectsChanged()
     } catch (e) {
-      onToast('error', `${schemaName} nesneleri okunamadı`, (e as Error).message)
+      onToast('error', L('{0} nesneleri okunamadı', schemaName), (e as Error).message)
     } finally {
       setKeyLoading(key, false)
     }
@@ -247,7 +248,7 @@ export function ExplorerSidebar({
 
   const q = filter.trim().toLowerCase()
 
-  const run = (action: Promise<unknown>) => void action.catch((e) => onToast('error', 'İşlem yapılamadı', (e as Error).message))
+  const run = (action: Promise<unknown>) => void action.catch((e) => onToast('error', L('İşlem yapılamadı'), (e as Error).message))
 
   const disconnect = (conn: ConnectionProfile) => {
     const keep = (key: string) => !key.includes(conn.id)
@@ -260,7 +261,7 @@ export function ExplorerSidebar({
   const createDatabase = async (conn: ConnectionProfile, name: string) => {
     const from = conn.engine === 'mssql' ? 'master' : conn.database
     await dbQuery(conn.id, from, `CREATE DATABASE ${quoteIdent(name, conn.engine)}`)
-    onToast('success', `${name} veritabanı oluşturuldu`)
+    onToast('success', L('{0} veritabanı oluşturuldu', name))
     await loadDatabases(conn)
   }
 
@@ -303,16 +304,16 @@ export function ExplorerSidebar({
     const target = { conn, database }
     if (!fullTools(conn.engine))
       return [
-        { label: 'Yeni Sorgu', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database) },
+        { label: L('Yeni Sorgu'), icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database) },
         ...(opened
-          ? [{ label: 'Veritabanını Kapat', icon: <X size={13} />, onClick: () => { closeDatabase(conn, database); onDatabaseClosed(conn, database) } }]
+          ? [{ label: L('Veritabanını Kapat'), icon: <X size={13} />, onClick: () => { closeDatabase(conn, database); onDatabaseClosed(conn, database) } }]
           : []),
-        { label: 'Yenile', icon: <RefreshCw size={13} />, onClick: () => void loadSchemas(conn, database) },
+        { label: L('Yenile'), icon: <RefreshCw size={13} />, onClick: () => void loadSchemas(conn, database) },
       ]
     return [
       opened
         ? {
-            label: 'Veritabanını Kapat',
+            label: L('Veritabanını Kapat'),
             icon: <X size={13} />,
             onClick: () => {
               closeDatabase(conn, database)
@@ -320,7 +321,7 @@ export function ExplorerSidebar({
             },
           }
         : {
-            label: 'Veritabanını Aç',
+            label: L('Veritabanını Aç'),
             icon: <FolderOpen size={13} />,
             onClick: () => {
               setExpanded((prev) => new Set(prev).add(`db:${conn.id}:${database}`))
@@ -328,28 +329,28 @@ export function ExplorerSidebar({
             },
           },
       'separator',
-      ...(editable ? [{ label: 'Veritabanını Düzenle…', icon: <Edit3 size={13} />, onClick: () => setDialog({ kind: 'editDb', ...target }) }] : []),
-      ...(server ? [{ label: 'Yeni Veritabanı…', icon: <DatabaseZap size={13} />, onClick: () => setDialog({ kind: 'newDb', conn }) }] : []),
-      ...(editable ? [{ label: 'Veritabanını Sil', icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'dropDb', ...target }) }] : []),
+      ...(editable ? [{ label: L('Veritabanını Düzenle…'), icon: <Edit3 size={13} />, onClick: () => setDialog({ kind: 'editDb', ...target }) }] : []),
+      ...(server ? [{ label: L('Yeni Veritabanı…'), icon: <DatabaseZap size={13} />, onClick: () => setDialog({ kind: 'newDb', conn }) }] : []),
+      ...(editable ? [{ label: L('Veritabanını Sil'), icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'dropDb', ...target }) }] : []),
       'separator',
-      ...(flat ? [] : [{ label: 'Yeni Şema…', icon: <Plus size={13} />, onClick: () => setDialog({ kind: 'newSchema', ...target }) }]),
-      { label: 'Yeni SQL Sorgusu', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database) },
-      ...(flat ? [{ label: 'ER Diyagramı Görüntüle', icon: <Network size={13} />, onClick: () => onOpenDiagram(conn, database, database) }] : []),
+      ...(flat ? [] : [{ label: L('Yeni Şema…'), icon: <Plus size={13} />, onClick: () => setDialog({ kind: 'newSchema', ...target }) }]),
+      { label: L('Yeni SQL Sorgusu'), icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database) },
+      ...(flat ? [{ label: L('ER Diyagramı Görüntüle'), icon: <Network size={13} />, onClick: () => onOpenDiagram(conn, database, database) }] : []),
       'separator',
-      { label: 'SQL Dosyası Çalıştır…', icon: <FileInput size={13} />, onClick: () => run(openSqlFile(conn, database)) },
+      { label: L('SQL Dosyası Çalıştır…'), icon: <FileInput size={13} />, onClick: () => run(openSqlFile(conn, database)) },
       {
-        label: 'Bakım',
+        label: L('Bakım'),
         icon: <Wrench size={13} />,
         children: maintenanceTasks(conn.engine).map((task) => ({ label: task.label, onClick: () => setDialog({ kind: 'maintain', ...target, task }) })),
       },
       'separator',
-      { label: 'Yenile', icon: <RefreshCw size={13} />, onClick: () => void loadSchemas(conn, database) },
+      { label: L('Yenile'), icon: <RefreshCw size={13} />, onClick: () => void loadSchemas(conn, database) },
     ]
   }
 
   const readRows = async (t: TableRef, sql: string, maxRows: number) => {
     const res = await rpc<QueryResult>('query.execute', { connectionId: t.conn.id, database: t.database, sql, maxRows, noHistory: true, fullValues: true, requestId: `xl_${Date.now()}` })
-    if (!res.ok) throw new Error(res.error || 'Sorgu başarısız')
+    if (!res.ok) throw new Error(res.error || L('Sorgu başarısız'))
     return res
   }
   const allRowsSql = (t: TableRef) => `SELECT * FROM ${quoteIdent(t.schema, t.conn.engine)}.${quoteIdent(t.name, t.conn.engine)}`
@@ -358,13 +359,13 @@ export function ExplorerSidebar({
     setDialog({ kind: 'excel', table: t, data: await readRows(t, buildSelectSql(t.conn.engine, t.schema, t.name, 1), 1) })
 
   const dump = async (t: TableRef, withData: boolean) => {
-    const saved = await saveBinary(`${t.name}.sql`, 'SQL betiği', '.sql', async () => new TextEncoder().encode(await dumpTableSql(t, withData)))
-    if (saved) onToast('success', `${saved} kaydedildi`)
+    const saved = await saveBinary(`${t.name}.sql`, L('SQL betiği'), '.sql', async () => new TextEncoder().encode(await dumpTableSql(t, withData)))
+    if (saved) onToast('success', L('{0} kaydedildi', saved))
   }
 
   const dictionary = async (t: TableRef) => {
-    const saved = await saveBinary(`${t.name}-sozluk.html`, 'HTML belgesi', '.html', async () => new TextEncoder().encode(await dataDictionary(t)))
-    if (saved) onToast('success', `${saved} kaydedildi`)
+    const saved = await saveBinary(`${t.name}-sozluk.html`, L('HTML belgesi'), '.html', async () => new TextEncoder().encode(await dataDictionary(t)))
+    if (saved) onToast('success', L('{0} kaydedildi', saved))
   }
 
   // Tablo değişince: açık sekme kapanır, ağaç yenilenir
@@ -378,68 +379,68 @@ export function ExplorerSidebar({
     const sqlite = conn.engine === 'sqlite'
     if (!fullTools(conn.engine))
       return [
-        { label: conn.engine === 'mongodb' ? 'Koleksiyonu Aç' : 'Tabloyu Aç', icon: <Table2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
-        { label: 'Yapıyı Gör (Columns / Index)', icon: <Layers size={13} />, onClick: () => onOpenTable(conn, database, o, 'structure') },
-        { label: conn.engine === 'mongodb' ? 'İndeks Betiği' : 'DDL Göster', icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
-        { label: 'Sorgu aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
+        { label: conn.engine === 'mongodb' ? L('Koleksiyonu Aç') : L('Tabloyu Aç'), icon: <Table2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
+        { label: L('Yapıyı Gör (Columns / Index)'), icon: <Layers size={13} />, onClick: () => onOpenTable(conn, database, o, 'structure') },
+        { label: conn.engine === 'mongodb' ? L('İndeks Betiği') : L('DDL Göster'), icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
+        { label: L('Sorgu aç'), icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
         'separator',
-        { label: "Excel'e Aktar…", icon: <FileOutput size={13} />, onClick: () => run(openExcel(table)) },
+        { label: L('Excel\'e Aktar…'), icon: <FileOutput size={13} />, onClick: () => run(openExcel(table)) },
         {
-          label: 'Adı Kopyala',
+          label: L('Adı Kopyala'),
           icon: <Copy size={13} />,
           onClick: () => {
             void navigator.clipboard?.writeText(conn.engine === 'mongodb' ? o.name : `${o.schema}.${o.name}`)
-            onToast('success', 'Ad kopyalandı')
+            onToast('success', L('Ad kopyalandı'))
           },
         },
-        { label: 'Yenile', icon: <RefreshCw size={13} />, onClick: () => void loadObjects(conn, database, o.schema) },
+        { label: L('Yenile'), icon: <RefreshCw size={13} />, onClick: () => void loadObjects(conn, database, o.schema) },
       ]
     return [
-      { label: 'Tabloyu Aç', icon: <Table2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
-      { label: 'Tabloyu Tasarla…', icon: <PencilRuler size={13} />, onClick: () => setDialog({ kind: 'design', table, isNew: false }) },
-      { label: 'Yeni Tablo…', icon: <Plus size={13} />, onClick: () => setDialog({ kind: 'design', table, isNew: true }) },
-      { label: 'Yapıyı Gör (Columns / Index)', icon: <Layers size={13} />, onClick: () => onOpenTable(conn, database, o, 'structure') },
-      { label: 'DDL Göster', icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
-      { label: 'SELECT sorgusu aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
+      { label: L('Tabloyu Aç'), icon: <Table2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
+      { label: L('Tabloyu Tasarla…'), icon: <PencilRuler size={13} />, onClick: () => setDialog({ kind: 'design', table, isNew: false }) },
+      { label: L('Yeni Tablo…'), icon: <Plus size={13} />, onClick: () => setDialog({ kind: 'design', table, isNew: true }) },
+      { label: L('Yapıyı Gör (Columns / Index)'), icon: <Layers size={13} />, onClick: () => onOpenTable(conn, database, o, 'structure') },
+      { label: L('DDL Göster'), icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
+      { label: L('SELECT sorgusu aç'), icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
       'separator',
       {
-        label: 'Tabloyu Çoğalt',
+        label: L('Tabloyu Çoğalt'),
         icon: <Files size={13} />,
         children: [
-          { label: 'Yapı ve veri…', onClick: () => setDialog({ kind: 'duplicateTable', table, withData: true }) },
-          { label: 'Yalnızca yapı…', onClick: () => setDialog({ kind: 'duplicateTable', table, withData: false }) },
+          { label: L('Yapı ve veri…'), onClick: () => setDialog({ kind: 'duplicateTable', table, withData: true }) },
+          { label: L('Yalnızca yapı…'), onClick: () => setDialog({ kind: 'duplicateTable', table, withData: false }) },
         ],
       },
-      { label: 'Tabloyu Boşalt…', icon: <Eraser size={13} />, danger: true, onClick: () => setDialog({ kind: 'emptyTable', table }) },
-      ...(sqlite ? [] : [{ label: 'Tabloyu Kırp (Truncate)…', icon: <Scissors size={13} />, danger: true, onClick: () => setDialog({ kind: 'truncateTable', table }) }]),
-      { label: 'Tabloyu Sil…', icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'dropTable', table }) },
+      { label: L('Tabloyu Boşalt…'), icon: <Eraser size={13} />, danger: true, onClick: () => setDialog({ kind: 'emptyTable', table }) },
+      ...(sqlite ? [] : [{ label: L('Tabloyu Kırp (Truncate)…'), icon: <Scissors size={13} />, danger: true, onClick: () => setDialog({ kind: 'truncateTable', table }) }]),
+      { label: L('Tabloyu Sil…'), icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'dropTable', table }) },
       'separator',
-      { label: "Excel / CSV'den İçe Aktar…", icon: <FileInput size={13} />, onClick: () => onImport({ connectionId: conn.id, database, schema: o.schema, table: o.name }) },
-      { label: "Excel'e Aktar…", icon: <FileOutput size={13} />, onClick: () => run(openExcel(table)) },
+      { label: L('Excel / CSV\'den İçe Aktar…'), icon: <FileInput size={13} />, onClick: () => onImport({ connectionId: conn.id, database, schema: o.schema, table: o.name }) },
+      { label: L('Excel\'e Aktar…'), icon: <FileOutput size={13} />, onClick: () => run(openExcel(table)) },
       {
-        label: 'SQL Dökümü Al',
+        label: L('SQL Dökümü Al'),
         icon: <Download size={13} />,
         children: [
-          { label: 'Yapı ve veri…', onClick: () => run(dump(table, true)) },
-          { label: 'Yalnızca yapı…', onClick: () => run(dump(table, false)) },
+          { label: L('Yapı ve veri…'), onClick: () => run(dump(table, true)) },
+          { label: L('Yalnızca yapı…'), onClick: () => run(dump(table, false)) },
         ],
       },
-      { label: 'Veri Sözlüğü…', icon: <BookOpen size={13} />, onClick: () => run(dictionary(table)) },
-      { label: 'Veri Profili…', icon: <ChartColumn size={13} />, onClick: () => setDialog({ kind: 'profile', conn, database, obj: o }) },
-      { label: 'Veri Üret…', icon: <Dices size={13} />, onClick: () => setDialog({ kind: 'generate', table }) },
-      ...(sqlite ? [] : [{ label: 'Yetkiler…', icon: <KeyRound size={13} />, onClick: () => setDialog({ kind: 'privileges', table }) }]),
-      { label: 'Modelde Göster', icon: <Network size={13} />, onClick: () => onOpenDiagram(conn, database, o.schema) },
+      { label: L('Veri Sözlüğü…'), icon: <BookOpen size={13} />, onClick: () => run(dictionary(table)) },
+      { label: L('Veri Profili…'), icon: <ChartColumn size={13} />, onClick: () => setDialog({ kind: 'profile', conn, database, obj: o }) },
+      { label: L('Veri Üret…'), icon: <Dices size={13} />, onClick: () => setDialog({ kind: 'generate', table }) },
+      ...(sqlite ? [] : [{ label: L('Yetkiler…'), icon: <KeyRound size={13} />, onClick: () => setDialog({ kind: 'privileges', table }) }]),
+      { label: L('Modelde Göster'), icon: <Network size={13} />, onClick: () => onOpenDiagram(conn, database, o.schema) },
       'separator',
       {
-        label: 'Adı Kopyala',
+        label: L('Adı Kopyala'),
         icon: <Copy size={13} />,
         onClick: () => {
           void navigator.clipboard?.writeText(`${o.schema}.${o.name}`)
-          onToast('success', 'Tablo adı kopyalandı')
+          onToast('success', L('Tablo adı kopyalandı'))
         },
       },
-      { label: 'Yeniden Adlandır…', icon: <Edit3 size={13} />, onClick: () => setDialog({ kind: 'renameTable', table }) },
-      { label: 'Yenile', icon: <RefreshCw size={13} />, onClick: () => void loadObjects(conn, database, o.schema) },
+      { label: L('Yeniden Adlandır…'), icon: <Edit3 size={13} />, onClick: () => setDialog({ kind: 'renameTable', table }) },
+      { label: L('Yenile'), icon: <RefreshCw size={13} />, onClick: () => void loadObjects(conn, database, o.schema) },
     ]
   }
 
@@ -455,7 +456,7 @@ export function ExplorerSidebar({
     const ref = objectRef(conn, o)
     const query = objectQuery(conn, database)
     const newName = newObjectName(conn.engine, input)
-    if (action !== 'dropObject' && newName === splitSignature(conn.engine, o.name).bare) throw new Error('Farklı bir ad yazın')
+    if (action !== 'dropObject' && newName === splitSignature(conn.engine, o.name).bare) throw new Error(L('Farklı bir ad yazın'))
     // ad değiştirmenin kendi komutu olan yerde kod okunmaz
     const needsCode = action === 'copyObject' || (action === 'renameObject' && conn.engine !== 'postgres')
     const defs = needsCode ? await definitions(query, ref) : []
@@ -467,7 +468,7 @@ export function ExplorerSidebar({
       onTableChanged(conn, database, o.schema, o.name)
       await loadObjects(conn, database, o.schema)
     }
-    onToast('success', action === 'dropObject' ? 'Silindi' : action === 'copyObject' ? 'Kopyalandı' : 'Yeniden adlandırıldı')
+    onToast('success', action === 'dropObject' ? L('Silindi') : action === 'copyObject' ? L('Kopyalandı') : L('Yeniden adlandırıldı'))
   }
 
   /** Fonksiyon, prosedür, view, trigger, package ve sequence menüsü. */
@@ -478,32 +479,32 @@ export function ExplorerSidebar({
     const bare = splitSignature(conn.engine, o.name).bare
     return [
       ...(routine
-        ? [{ label: 'Çalıştır…', icon: <Play size={13} />, onClick: () => setDialog({ kind: 'runRoutine', ...target }) }]
+        ? [{ label: L('Çalıştır…'), icon: <Play size={13} />, onClick: () => setDialog({ kind: 'runRoutine', ...target }) }]
         : []),
       ...(view
         ? [
-            { label: 'View Verisini Aç', icon: <Eye size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
-            { label: 'Tanım / DDL Gör', icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
-            { label: 'SELECT sorgusu aç', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
-            ...(fullTools(conn.engine) ? [{ label: 'Veri Profili…', icon: <ChartColumn size={13} />, onClick: () => setDialog({ kind: 'profile', ...target }) }] : []),
+            { label: L('View Verisini Aç'), icon: <Eye size={13} />, onClick: () => onOpenTable(conn, database, o, 'data') },
+            { label: L('Tanım / DDL Gör'), icon: <FileCode2 size={13} />, onClick: () => onOpenTable(conn, database, o, 'ddl') },
+            { label: L('SELECT sorgusu aç'), icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, database, buildSelectSql(conn.engine, o.schema, o.name, 100), o.name) },
+            ...(fullTools(conn.engine) ? [{ label: L('Veri Profili…'), icon: <ChartColumn size={13} />, onClick: () => setDialog({ kind: 'profile', ...target }) }] : []),
           ]
         : []),
-      { label: 'Kodu Düzenle', icon: <PencilRuler size={13} />, onClick: () => run(editObject(conn, database, o)) },
+      { label: L('Kodu Düzenle'), icon: <PencilRuler size={13} />, onClick: () => run(editObject(conn, database, o)) },
       ...(routine && (conn.engine === 'postgres' || conn.engine === 'oracle')
-        ? [{ label: 'Adım Adım Hata Ayıkla…', icon: <Bug size={13} />, onClick: () => onDebug(conn, database, o.schema, o.name) }]
+        ? [{ label: L('Adım Adım Hata Ayıkla…'), icon: <Bug size={13} />, onClick: () => onDebug(conn, database, o.schema, o.name) }]
         : []),
       'separator',
-      { label: 'Yeniden Adlandır…', icon: <Edit3 size={13} />, onClick: () => setDialog({ kind: 'renameObject', ...target }) },
-      { label: 'Çoğalt…', icon: <Files size={13} />, onClick: () => setDialog({ kind: 'copyObject', ...target }) },
+      { label: L('Yeniden Adlandır…'), icon: <Edit3 size={13} />, onClick: () => setDialog({ kind: 'renameObject', ...target }) },
+      { label: L('Çoğalt…'), icon: <Files size={13} />, onClick: () => setDialog({ kind: 'copyObject', ...target }) },
       {
-        label: 'Adını kopyala',
+        label: L('Adını kopyala'),
         icon: <Copy size={13} />,
         onClick: () => {
           void navigator.clipboard?.writeText(`${o.schema}.${bare}`)
-          onToast('success', 'Ad kopyalandı')
+          onToast('success', L('Ad kopyalandı'))
         },
       },
-      { label: 'Sil…', icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'dropObject', ...target }) },
+      { label: L('Sil…'), icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'dropObject', ...target }) },
     ]
   }
 
@@ -519,9 +520,9 @@ export function ExplorerSidebar({
     const scripts = fullTools(conn.engine)
     return [
       connected
-        ? { label: 'Bağlantıyı Kapat', icon: <Unplug size={13} />, onClick: () => disconnect(conn) }
+        ? { label: L('Bağlantıyı Kapat'), icon: <Unplug size={13} />, onClick: () => disconnect(conn) }
         : {
-            label: 'Bağlantıyı Aç',
+            label: L('Bağlantıyı Aç'),
             icon: <PlugZap size={13} />,
             onClick: () => {
               setExpanded((prev) => new Set(prev).add(`conn:${conn.id}`))
@@ -529,34 +530,34 @@ export function ExplorerSidebar({
             },
           },
       'separator',
-      { label: 'Bağlantıyı Düzenle…', icon: <Edit3 size={13} />, onClick: () => onEditConnection(conn) },
-      { label: 'Yeni Bağlantı…', icon: <Plus size={13} />, onClick: onNewConnection },
-      { label: 'Bağlantıyı Çoğalt', icon: <CopyPlus size={13} />, onClick: () => run(onDuplicateConnection(conn)) },
-      { label: 'Bağlantıyı Sil', icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'delete', conn }) },
+      { label: L('Bağlantıyı Düzenle…'), icon: <Edit3 size={13} />, onClick: () => onEditConnection(conn) },
+      { label: L('Yeni Bağlantı…'), icon: <Plus size={13} />, onClick: onNewConnection },
+      { label: L('Bağlantıyı Çoğalt'), icon: <CopyPlus size={13} />, onClick: () => run(onDuplicateConnection(conn)) },
+      { label: L('Bağlantıyı Sil'), icon: <Trash2 size={13} />, danger: true, onClick: () => setDialog({ kind: 'delete', conn }) },
       'separator',
-      ...(canCreateDb(conn) ? [{ label: 'Yeni Veritabanı…', icon: <DatabaseZap size={13} />, onClick: () => setDialog({ kind: 'newDb', conn }) }] : []),
-      { label: !sql ? 'Anahtarları Aç' : conn.engine === 'mongodb' ? 'Yeni Sorgu' : 'Yeni SQL Sorgusu', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, conn.database) },
-      ...(scripts ? [{ label: 'SQL Dosyası Çalıştır…', icon: <FileInput size={13} />, onClick: () => run(openSqlFile(conn)) }] : []),
+      ...(canCreateDb(conn) ? [{ label: L('Yeni Veritabanı…'), icon: <DatabaseZap size={13} />, onClick: () => setDialog({ kind: 'newDb', conn }) }] : []),
+      { label: !sql ? L('Anahtarları Aç') : conn.engine === 'mongodb' ? L('Yeni Sorgu') : L('Yeni SQL Sorgusu'), icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, conn.database) },
+      ...(scripts ? [{ label: L('SQL Dosyası Çalıştır…'), icon: <FileInput size={13} />, onClick: () => run(openSqlFile(conn)) }] : []),
       'separator',
       {
-        label: conn.starred ? 'Yıldızı Kaldır' : 'Yıldız Ekle',
+        label: conn.starred ? L('Yıldızı Kaldır') : L('Yıldız Ekle'),
         icon: <Star size={13} />,
         onClick: () => run(onUpdateConnection({ ...conn, starred: !conn.starred })),
       },
       { swatches: conn.color, onPick: (color) => run(onUpdateConnection({ ...conn, color })) },
       {
-        label: 'Grup',
+        label: L('Grup'),
         icon: <FolderInput size={13} />,
         children: [
           ...groupNames
             .filter((g) => g !== conn.group)
             .map((g) => ({ label: g, onClick: () => run(onUpdateConnection({ ...conn, group: g })) })),
-          { label: 'Yeni grup…', onClick: () => setDialog({ kind: 'group', conn }) },
-          ...(conn.group ? [{ label: 'Gruptan çıkar', onClick: () => run(onUpdateConnection({ ...conn, group: '' })) }] : []),
+          { label: L('Yeni grup…'), onClick: () => setDialog({ kind: 'group', conn }) },
+          ...(conn.group ? [{ label: L('Gruptan çıkar'), onClick: () => run(onUpdateConnection({ ...conn, group: '' })) }] : []),
         ],
       },
       'separator',
-      { label: 'Yenile', icon: <RefreshCw size={13} />, onClick: () => void loadDatabases(conn) },
+      { label: L('Yenile'), icon: <RefreshCw size={13} />, onClick: () => void loadDatabases(conn) },
     ]
   }
 
@@ -576,16 +577,16 @@ export function ExplorerSidebar({
       {/* Header */}
       <div className="flex items-center justify-between px-3 pt-2.5 pb-2 shrink-0">
         <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-          Bağlantılar
+          {L('Bağlantılar')}
         </span>
         <button
           type="button"
           onClick={onNewConnection}
-          title="Yeni Bağlantı"
+          title={L('Yeni Bağlantı')}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors hover:brightness-110"
           style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
         >
-          <Plus size={12.5} /> Yeni
+          <Plus size={12.5} /> {L('Yeni')}
         </button>
       </div>
 
@@ -596,7 +597,7 @@ export function ExplorerSidebar({
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Bağlantı, tablo, view ara…"
+            placeholder={L('Bağlantı, tablo, view ara…')}
             className="w-full pl-7 pr-2.5 py-1.5 rounded-lg text-[12px] outline-none border focus:border-[var(--accent)] transition-colors"
             style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text)' }}
           />
@@ -610,14 +611,14 @@ export function ExplorerSidebar({
             <div className="w-10 h-10 rounded-xl mx-auto flex items-center justify-center" style={{ background: 'var(--bg-elevated)', color: 'var(--text-dim)' }}>
               <Server size={18} />
             </div>
-            <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>Henüz bağlantı yok</div>
+            <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>{L('Henüz bağlantı yok')}</div>
             <button
               type="button"
               onClick={onNewConnection}
               className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white"
               style={{ background: 'var(--accent-solid)' }}
             >
-              İlk Bağlantıyı Ekle
+              {L('İlk Bağlantıyı Ekle')}
             </button>
           </div>
         ) : (
@@ -691,7 +692,7 @@ export function ExplorerSidebar({
                   <EngineBadge engine={conn.engine} compact />
                   <button
                     type="button"
-                    title="Yeni Sorgu"
+                    title={L('Yeni Sorgu')}
                     onClick={(e) => {
                       e.stopPropagation()
                       onOpenQuery(conn, conn.database)
@@ -792,9 +793,9 @@ export function ExplorerSidebar({
                                           x: e.clientX,
                                           y: e.clientY,
                                           items: [
-                                            { label: 'ER Diyagramı Görüntüle', icon: <Network size={13} />, onClick: () => onOpenDiagram(conn, db.name, s.name) },
-                                            { label: 'Yeni SQL Sorgusu', icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, db.name) },
-                                            { label: 'Yenile', icon: <RefreshCw size={13} />, onClick: () => loadObjects(conn, db.name, s.name) },
+                                            { label: L('ER Diyagramı Görüntüle'), icon: <Network size={13} />, onClick: () => onOpenDiagram(conn, db.name, s.name) },
+                                            { label: L('Yeni SQL Sorgusu'), icon: <FileCode2 size={13} />, onClick: () => onOpenQuery(conn, db.name) },
+                                            { label: L('Yenile'), icon: <RefreshCw size={13} />, onClick: () => loadObjects(conn, db.name, s.name) },
                                           ],
                                         })
                                       }}
@@ -812,7 +813,7 @@ export function ExplorerSidebar({
                                       <span className="flex-1 truncate text-[12px] font-medium">{s.name}</span>
                                       <button
                                         type="button"
-                                        title="ER Diyagramı"
+                                        title={L('ER Diyagramı')}
                                         onClick={(e) => {
                                           e.stopPropagation()
                                           onOpenDiagram(conn, db.name, s.name)
@@ -833,7 +834,7 @@ export function ExplorerSidebar({
                                         {/* Tables folder */}
                                         {tables.length > 0 && (
                                           <CategoryFolder
-                                            label="Tablolar"
+                                            label={L('Tablolar')}
                                             count={tables.length}
                                             open={isTblOpen}
                                             icon={<Table2 size={12} style={{ color: 'var(--accent)' }} />}
@@ -858,7 +859,7 @@ export function ExplorerSidebar({
                                         {/* Views folder */}
                                         {views.length > 0 && (
                                           <CategoryFolder
-                                            label="View'lar"
+                                            label={L('View\'lar')}
                                             count={views.length}
                                             open={isViewOpen}
                                             icon={<Eye size={12} style={{ color: 'var(--pg)' }} />}
@@ -873,7 +874,7 @@ export function ExplorerSidebar({
                                                 onClick={() => onOpenTable(conn, db.name, o, 'data')}
                                                 onContextMenu={(e) => {
                                                   e.preventDefault()
-                                                  setCtxMenu({ x: e.clientX, y: e.clientY, items: conn.engine === 'mongodb' ? [{ label: 'View Verisini Aç', icon: <Eye size={13} />, onClick: () => onOpenTable(conn, db.name, o, 'data') }] : objectMenu(conn, db.name, o) })
+                                                  setCtxMenu({ x: e.clientX, y: e.clientY, items: conn.engine === 'mongodb' ? [{ label: L('View Verisini Aç'), icon: <Eye size={13} />, onClick: () => onOpenTable(conn, db.name, o, 'data') }] : objectMenu(conn, db.name, o) })
                                                 }}
                                               />
                                             ))}
@@ -883,7 +884,7 @@ export function ExplorerSidebar({
                                         {/* Procedures folder */}
                                         {procedures.length > 0 && (
                                           <CategoryFolder
-                                            label="Prosedürler"
+                                            label={L('Prosedürler')}
                                             count={procedures.length}
                                             open={isProcOpen}
                                             icon={<FileCode2 size={12} style={{ color: 'var(--warn)' }} />}
@@ -910,7 +911,7 @@ export function ExplorerSidebar({
                                         {/* Functions folder */}
                                         {functions.length > 0 && (
                                           <CategoryFolder
-                                            label="Fonksiyonlar"
+                                            label={L('Fonksiyonlar')}
                                             count={functions.length}
                                             open={isFuncOpen}
                                             icon={<FunctionSquare size={12} style={{ color: 'var(--ok)' }} />}
@@ -964,7 +965,7 @@ export function ExplorerSidebar({
 
                                         {objs.length === 0 && !isSLoading && (
                                           <div className="px-2 py-1 text-[11px]" style={{ color: 'var(--text-dim)' }}>
-                                            {q ? 'Eşleşme yok' : 'Boş şema'}
+                                            {q ? L('Eşleşme yok') : L('Boş şema')}
                                           </div>
                                         )}
                                       </div>
@@ -1005,12 +1006,12 @@ export function ExplorerSidebar({
             if (it === 'separator') return <div key={i} className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
             if ('swatches' in it)
               return (
-                <div key={i} className="flex items-center gap-1.5 px-2.5 py-1.5" title="Renk">
+                <div key={i} className="flex items-center gap-1.5 px-2.5 py-1.5" title={L('Renk')}>
                   {COLORS.map((color) => (
                     <button
                       key={color}
                       type="button"
-                      aria-label={`Renk ${color}`}
+                      aria-label={L('Renk {0}', color)}
                       onClick={() => {
                         it.onPick(color)
                         setCtxMenu(null)
@@ -1081,19 +1082,19 @@ export function ExplorerSidebar({
         const recreates = kind === 'renameObject' && conn.engine !== 'postgres' && !(conn.engine === 'mysql' && obj.kind === 'view') && !(conn.engine === 'oracle' && obj.kind === 'trigger')
         return (
           <AskDialog
-            title={kind === 'dropObject' ? `"${bare}" silinsin mi?` : kind === 'renameObject' ? `"${bare}" yeniden adlandır` : `"${bare}" çoğalt`}
+            title={kind === 'dropObject' ? L('"{0}" silinsin mi?', bare) : kind === 'renameObject' ? L('"{0}" yeniden adlandır', bare) : L('"{0}" çoğalt', bare)}
             message={
               kind === 'dropObject'
-                ? 'Emin misin? Bu işlem geri alınamaz.'
+                ? L('Emin misin? Bu işlem geri alınamaz.')
                 : recreates
-                  ? 'Yeni adla yeniden oluşturulup eskisi silinir. Eskisine verilmiş yetkiler taşınmaz; onu çağıran kodlar güncellenmez.'
+                  ? L('Yeni adla yeniden oluşturulup eskisi silinir. Eskisine verilmiş yetkiler taşınmaz; onu çağıran kodlar güncellenmez.')
                   : kind === 'copyObject' && obj.kind === 'trigger'
-                    ? 'Kopya trigger de aynı olaylarda çalışır.'
+                    ? L('Kopya trigger de aynı olaylarda çalışır.')
                     : undefined
             }
-            inputLabel={kind === 'dropObject' ? undefined : 'Yeni ad'}
+            inputLabel={kind === 'dropObject' ? undefined : L('Yeni ad')}
             initialValue={kind === 'dropObject' ? '' : kind === 'copyObject' ? `${bare}_kopya` : bare}
-            confirmLabel={kind === 'dropObject' ? 'Sil' : kind === 'renameObject' ? 'Adlandır' : 'Çoğalt'}
+            confirmLabel={kind === 'dropObject' ? L('Sil') : kind === 'renameObject' ? L('Adlandır') : L('Çoğalt')}
             danger={kind === 'dropObject'}
             onConfirm={(value) => changeObject(conn, database, obj, kind, value)}
             onClose={() => setDialog(null)}
@@ -1102,18 +1103,18 @@ export function ExplorerSidebar({
       })()}
       {dialog?.kind === 'newDb' && (
         <AskDialog
-          title={`Yeni veritabanı: ${dialog.conn.name}`}
-          inputLabel="Veritabanı adı"
-          confirmLabel="Oluştur"
+          title={L('Yeni veritabanı: {0}', dialog.conn.name)}
+          inputLabel={L('Veritabanı adı')}
+          confirmLabel={L('Oluştur')}
           onConfirm={(name) => createDatabase(dialog.conn, name)}
           onClose={() => setDialog(null)}
         />
       )}
       {dialog?.kind === 'delete' && (
         <AskDialog
-          title="Bağlantı silinsin mi?"
-          message={`"${dialog.conn.name}" bağlantı kaydı silinecek. Veritabanındaki verilere dokunulmaz.`}
-          confirmLabel="Sil"
+          title={L('Bağlantı silinsin mi?')}
+          message={L('"{0}" bağlantı kaydı silinecek. Veritabanındaki verilere dokunulmaz.', dialog.conn.name)}
+          confirmLabel={L('Sil')}
           danger
           onConfirm={() => onDeleteConnection(dialog.conn)}
           onClose={() => setDialog(null)}
@@ -1121,9 +1122,9 @@ export function ExplorerSidebar({
       )}
       {dialog?.kind === 'group' && (
         <AskDialog
-          title="Yeni grup"
-          inputLabel="Grup adı"
-          confirmLabel="Ekle"
+          title={L('Yeni grup')}
+          inputLabel={L('Grup adı')}
+          confirmLabel={L('Ekle')}
           onConfirm={(group) => onUpdateConnection({ ...dialog.conn, group })}
           onClose={() => setDialog(null)}
         />
@@ -1133,7 +1134,7 @@ export function ExplorerSidebar({
           connection={dialog.conn}
           database={dialog.database}
           onSaved={async (name) => {
-            onToast('success', 'Veritabanı güncellendi')
+            onToast('success', L('Veritabanı güncellendi'))
             if (name !== dialog.database) await databaseGone(dialog.conn, dialog.database, name)
           }}
           onClose={() => setDialog(null)}
@@ -1141,15 +1142,15 @@ export function ExplorerSidebar({
       )}
       {dialog?.kind === 'dropDb' && (
         <AskDialog
-          title={`Emin misin? "${dialog.database}" silinecek`}
-          message={`${dialog.conn.name} sunucusundaki bu veritabanı tüm tabloları ve verileriyle silinir, açık bağlantılar kesilir. Geri alınamaz; canlı sunucuda önce yedek al. Onaylamak için veritabanı adını yaz.`}
-          inputLabel="Onay için veritabanı adı"
+          title={L('Emin misin? "{0}" silinecek', dialog.database)}
+          message={L('{0} sunucusundaki bu veritabanı tüm tabloları ve verileriyle silinir, açık bağlantılar kesilir. Geri alınamaz; canlı sunucuda önce yedek al. Onaylamak için veritabanı adını yaz.', dialog.conn.name)}
+          inputLabel={L('Onay için veritabanı adı')}
           mustType={dialog.database}
-          confirmLabel="Kalıcı olarak sil"
+          confirmLabel={L('Kalıcı olarak sil')}
           danger
           onConfirm={async () => {
             await dropDatabase(dialog.conn, dialog.database)
-            onToast('success', `${dialog.database} silindi`)
+            onToast('success', L('{0} silindi', dialog.database))
             await databaseGone(dialog.conn, dialog.database)
           }}
           onClose={() => setDialog(null)}
@@ -1157,12 +1158,12 @@ export function ExplorerSidebar({
       )}
       {dialog?.kind === 'newSchema' && (
         <AskDialog
-          title={`Yeni şema: ${dialog.database}`}
-          inputLabel="Şema adı"
-          confirmLabel="Oluştur"
+          title={L('Yeni şema: {0}', dialog.database)}
+          inputLabel={L('Şema adı')}
+          confirmLabel={L('Oluştur')}
           onConfirm={async (name) => {
             await createSchema(dialog.conn, dialog.database, name)
-            onToast('success', `${name} şeması oluşturuldu`)
+            onToast('success', L('{0} şeması oluşturuldu', name))
             setExpanded((prev) => new Set(prev).add(`db:${dialog.conn.id}:${dialog.database}`))
             await loadSchemas(dialog.conn, dialog.database)
           }}
@@ -1171,34 +1172,32 @@ export function ExplorerSidebar({
       )}
       {dialog?.kind === 'maintain' && (
         <AskDialog
-          title={`Emin misin? ${dialog.task.label}`}
-          message={`"${dialog.database}" veritabanında (${dialog.conn.name}) çalıştırılacak. ${dialog.task.warning}`}
-          confirmLabel="Evet, çalıştır"
+          title={L('Emin misin? {0}', dialog.task.label)}
+          message={L('"{0}" veritabanında ({1}) çalıştırılacak. {2}', dialog.database, dialog.conn.name, dialog.task.warning)}
+          confirmLabel={L('Evet, çalıştır')}
           onConfirm={async () => {
             await dialog.task.run(dialog.conn, dialog.database)
-            onToast('success', `${dialog.task.label} tamamlandı`, dialog.database)
+            onToast('success', L('{0} tamamlandı', dialog.task.label), dialog.database)
           }}
           onClose={() => setDialog(null)}
         />
       )}
       {(dialog?.kind === 'dropTable' || dialog?.kind === 'emptyTable' || dialog?.kind === 'truncateTable') && (
         <AskDialog
-          title={`Emin misin? "${dialog.table.name}" ${{ dropTable: 'silinecek', emptyTable: 'boşaltılacak', truncateTable: 'kırpılacak' }[dialog.kind]}`}
-          message={`${dialog.table.conn.name} › ${dialog.table.database} › ${dialog.table.schema}.${dialog.table.name}. ${
-            {
-              dropTable: 'Tablo, yapısı ve tüm verisiyle silinir.',
-              emptyTable: 'Tablodaki tüm satırlar silinir, yapı kalır.',
-              truncateTable: 'Tablodaki tüm satırlar hızlıca silinir ve sayaç başa döner; silme trigger’ları çalışmaz.',
-            }[dialog.kind]
-          } Geri alınamaz; canlı sunucuda önce yedek al. Onaylamak için tablo adını yaz.`}
-          inputLabel="Onay için tablo adı"
+          title={L('Emin misin? "{0}" {1}', dialog.table.name, { dropTable: L('silinecek'), emptyTable: L('boşaltılacak'), truncateTable: L('kırpılacak') }[dialog.kind])}
+          message={L('{0} › {1} › {2}.{3}. {4} Geri alınamaz; canlı sunucuda önce yedek al. Onaylamak için tablo adını yaz.', dialog.table.conn.name, dialog.table.database, dialog.table.schema, dialog.table.name, {
+              dropTable: L('Tablo, yapısı ve tüm verisiyle silinir.'),
+              emptyTable: L('Tablodaki tüm satırlar silinir, yapı kalır.'),
+              truncateTable: L('Tablodaki tüm satırlar hızlıca silinir ve sayaç başa döner; silme trigger’ları çalışmaz.'),
+            }[dialog.kind])}
+          inputLabel={L('Onay için tablo adı')}
           mustType={dialog.table.name}
-          confirmLabel={{ dropTable: 'Evet, sil', emptyTable: 'Evet, boşalt', truncateTable: 'Evet, kırp' }[dialog.kind]}
+          confirmLabel={{ dropTable: L('Evet, sil'), emptyTable: L('Evet, boşalt'), truncateTable: L('Evet, kırp') }[dialog.kind]}
           danger
           onConfirm={async () => {
             const action = { dropTable, emptyTable, truncateTable }[dialog.kind]
             await action(dialog.table)
-            onToast('success', `${dialog.table.name} ${{ dropTable: 'silindi', emptyTable: 'boşaltıldı', truncateTable: 'kırpıldı' }[dialog.kind]}`)
+            onToast('success', `${dialog.table.name} ${{ dropTable: L('silindi'), emptyTable: L('boşaltıldı'), truncateTable: L('kırpıldı') }[dialog.kind]}`)
             await tableChanged(dialog.table)
           }}
           onClose={() => setDialog(null)}
@@ -1206,15 +1205,15 @@ export function ExplorerSidebar({
       )}
       {dialog?.kind === 'renameTable' && (
         <AskDialog
-          title={`Yeniden adlandır: ${dialog.table.schema}.${dialog.table.name}`}
-          message="Emin misin? Eski adı kullanan sorgular, view'lar ve uygulamalar çalışmaz."
-          inputLabel="Yeni ad"
+          title={L('Yeniden adlandır: {0}.{1}', dialog.table.schema, dialog.table.name)}
+          message={L('Emin misin? Eski adı kullanan sorgular, view\'lar ve uygulamalar çalışmaz.')}
+          inputLabel={L('Yeni ad')}
           initialValue={dialog.table.name}
-          confirmLabel="Evet, adını değiştir"
+          confirmLabel={L('Evet, adını değiştir')}
           onConfirm={async (name) => {
             if (name === dialog.table.name) return
             await renameTable(dialog.table, name)
-            onToast('success', `Yeni ad: ${name}`)
+            onToast('success', L('Yeni ad: {0}', name))
             await tableChanged(dialog.table)
           }}
           onClose={() => setDialog(null)}
@@ -1222,14 +1221,14 @@ export function ExplorerSidebar({
       )}
       {dialog?.kind === 'duplicateTable' && (
         <AskDialog
-          title={`Çoğalt: ${dialog.table.schema}.${dialog.table.name}`}
-          message={`${dialog.withData ? 'Yapı ve veri' : 'Yalnızca yapı'} kopyalanır. Foreign key ve trigger'lar kopyalanmaz${dialog.table.conn.engine === 'sqlite' ? ", index'ler de kopyalanmaz" : ''}.`}
-          inputLabel="Yeni tablo adı"
+          title={L('Çoğalt: {0}.{1}', dialog.table.schema, dialog.table.name)}
+          message={L('{0} kopyalanır. Foreign key ve trigger\'lar kopyalanmaz{1}.', dialog.withData ? L('Yapı ve veri') : L('Yalnızca yapı'), dialog.table.conn.engine === 'sqlite' ? L(', index\'ler de kopyalanmaz') : '')}
+          inputLabel={L('Yeni tablo adı')}
           initialValue={`${dialog.table.name}_kopya`}
-          confirmLabel="Çoğalt"
+          confirmLabel={L('Çoğalt')}
           onConfirm={async (name) => {
             await duplicateTable(dialog.table, name, dialog.withData)
-            onToast('success', `${name} oluşturuldu`)
+            onToast('success', L('{0} oluşturuldu', name))
             await loadObjects(dialog.table.conn, dialog.table.database, dialog.table.schema)
           }}
           onClose={() => setDialog(null)}
@@ -1265,7 +1264,7 @@ export function ExplorerSidebar({
           allOnly
           loadAll={async () => {
             const res = await readRows(dialog.table, allRowsSql(dialog.table), 1_048_575)
-            if (res.truncated) throw new Error("Tablo Excel'in satır sınırını aşıyor. SQL dökümü kullanın.")
+            if (res.truncated) throw new Error(L('Tablo Excel\'in satır sınırını aşıyor. SQL dökümü kullanın.'))
             return res
           }}
           onClose={() => setDialog(null)}

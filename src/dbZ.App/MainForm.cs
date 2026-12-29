@@ -68,7 +68,7 @@ public sealed class MainForm : Form
             if (await Task.WhenAny(check, Task.Delay(2000)) == check) pending = await check == "true";
         }
         catch { }
-        if (pending && MessageBox.Show(this, "Kaydedilmemiş değişiklik ya da açık işlem var. Kapatılırsa kaybolur.\n\nYine de kapatılsın mı?",
+        if (pending && MessageBox.Show(this, Msg.T("Kaydedilmemiş değişiklik ya da açık işlem var. Kapatılırsa kaybolur.\n\nYine de kapatılsın mı?", "There are unsaved changes or an open transaction. They are lost if you close.\n\nClose anyway?"),
                 "dbZ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         _closeConfirmed = true;
         BeginInvoke(Close);
@@ -102,8 +102,8 @@ public sealed class MainForm : Form
             {
                 using var dlg = new OpenFileDialog
                 {
-                    Title = "Dosya seç",
-                    Filter = "SQLite (*.db;*.sqlite;*.sqlite3;*.db3)|*.db;*.sqlite;*.sqlite3;*.db3|Tüm Dosyalar (*.*)|*.*",
+                    Title = Msg.T("Dosya seç", "Select file"),
+                    Filter = Msg.T("SQLite (*.db;*.sqlite;*.sqlite3;*.db3)|*.db;*.sqlite;*.sqlite3;*.db3|Tüm Dosyalar (*.*)|*.*", "SQLite (*.db;*.sqlite;*.sqlite3;*.db3)|*.db;*.sqlite;*.sqlite3;*.db3|All Files (*.*)|*.*"),
                 };
                 tcs.SetResult(dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null);
             }
@@ -207,7 +207,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"WebView2 başlatılamadı:\n{ex.Message}", "dbZ", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(Msg.T($"WebView2 başlatılamadı:\n{ex.Message}", $"WebView2 could not start:\n{ex.Message}"), "dbZ", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 

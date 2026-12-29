@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, Bug, CornerDownRight, Loader2, Play, Square } from 'lucide-react'
 import { ConnectionProfile } from '../types/db'
 import { rpc } from '../lib/rpc'
+import { L } from '../i18n'
 
 interface DebugState {
   debugId: string
@@ -86,7 +87,7 @@ export function DebugTabView({ connection, database, schema, name, hidden }: Pro
     setBusy(true)
     await rpc('debug.stop', { debugId }).catch(() => {})
     setBusy(false)
-    setState((prev) => (prev ? { ...prev, done: true, line: 0, output: null, error: 'Durduruldu; yapılan değişiklikler geri alındı.' } : null))
+    setState((prev) => (prev ? { ...prev, done: true, line: 0, output: null, error: L('Durduruldu; yapılan değişiklikler geri alındı.') } : null))
   }
 
   const toggleBreakpoint = (line: number) => {
@@ -126,20 +127,20 @@ export function DebugTabView({ connection, database, schema, name, hidden }: Pro
   return (
     <div className="flex flex-col h-full w-full overflow-hidden" style={{ background: 'var(--bg-surface)', color: 'var(--text-main)' }}>
       <div className="flex items-center gap-1.5 px-3 py-2 border-b shrink-0" style={{ borderColor: 'var(--border)' }}>
-        {button(paused ? 'Devam' : 'Başlat', 'F5', <Play size={13} style={{ color: 'var(--ok)' }} />, () => (paused ? step('continue') : start()), busy || !call)}
-        {button('Üstünden Geç', 'F10', <CornerDownRight size={13} />, () => step('over'), busy || !paused)}
-        {button('İçine Gir', 'F11', <ArrowDownToLine size={13} />, () => step('into'), busy || !paused)}
-        {button('Durdur', 'Shift+F5', <Square size={12} style={{ color: 'var(--err)' }} />, () => void stop(), !paused && !busy)}
+        {button(paused ? L('Devam') : L('Başlat'), 'F5', <Play size={13} style={{ color: 'var(--ok)' }} />, () => (paused ? step('continue') : start()), busy || !call)}
+        {button(L('Üstünden Geç'), 'F10', <CornerDownRight size={13} />, () => step('over'), busy || !paused)}
+        {button(L('İçine Gir'), 'F11', <ArrowDownToLine size={13} />, () => step('into'), busy || !paused)}
+        {button(L('Durdur'), 'Shift+F5', <Square size={12} style={{ color: 'var(--err)' }} />, () => void stop(), !paused && !busy)}
         {busy && <Loader2 size={14} className="animate-spin" />}
         <span className="ml-auto text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
-          Fonksiyon gerçekten çalışır: sonuna kadar giderse değişiklikleri kalıcı olur.
-          {connection.engine === 'oracle' && ' Başlatınca nesne hata ayıklama kipinde yeniden derlenir.'}
+          {L('Fonksiyon gerçekten çalışır: sonuna kadar giderse değişiklikleri kalıcı olur.')}
+          {connection.engine === 'oracle' && L(' Başlatınca nesne hata ayıklama kipinde yeniden derlenir.')}
         </span>
       </div>
 
       <div className="px-3 py-2 border-b shrink-0" style={{ borderColor: 'var(--border)' }}>
         <label className="block mb-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          Çalıştırılacak çağrı (parametre değerlerini yazın)
+          {L('Çalıştırılacak çağrı (parametre değerlerini yazın)')}
         </label>
         <textarea
           value={call}
@@ -158,7 +159,7 @@ export function DebugTabView({ connection, database, schema, name, hidden }: Pro
           {lines.length === 0 && (
             <div className="px-4 py-6 text-[12px]" style={{ color: 'var(--text-dim)' }}>
               <Bug size={16} className="inline mr-1.5" />
-              Başlat'a basınca kod burada açılır ve ilk satırda durur. Kesme noktası için satır numarasına tıklayın.
+              {L('Başlat\'a basınca kod burada açılır ve ilk satırda durur. Kesme noktası için satır numarasına tıklayın.')}
             </div>
           )}
           {lines.map((text, i) => {
@@ -171,7 +172,7 @@ export function DebugTabView({ connection, database, schema, name, hidden }: Pro
                   type="button"
                   onClick={() => toggleBreakpoint(line)}
                   disabled={!paused}
-                  title="Kesme noktası"
+                  title={L('Kesme noktası')}
                   className="w-14 shrink-0 flex items-center justify-end gap-1.5 pr-2 select-none"
                   style={{ color: active ? 'var(--accent)' : 'var(--text-dim)' }}
                 >
@@ -186,7 +187,7 @@ export function DebugTabView({ connection, database, schema, name, hidden }: Pro
         </div>
 
         <div className="w-[320px] shrink-0 border-l overflow-auto" style={{ borderColor: 'var(--border)' }}>
-          <div className={heading} style={{ borderColor: 'var(--border)', color: 'var(--text-dim)' }}>Değişkenler</div>
+          <div className={heading} style={{ borderColor: 'var(--border)', color: 'var(--text-dim)' }}>{L('Değişkenler')}</div>
           <table className="w-full text-left text-[12px] font-mono-sql">
             <tbody>
               {state?.variables.map((v) => (
@@ -199,15 +200,15 @@ export function DebugTabView({ connection, database, schema, name, hidden }: Pro
               ))}
             </tbody>
           </table>
-          <div className={heading} style={{ borderColor: 'var(--border)', color: 'var(--text-dim)' }}>Çağrı yığını</div>
+          <div className={heading} style={{ borderColor: 'var(--border)', color: 'var(--text-dim)' }}>{L('Çağrı yığını')}</div>
           {state?.stack.map((f) => (
             <div key={f.level} className="px-3 py-1 text-[12px] font-mono-sql">{f.name} : {f.line}</div>
           ))}
           {state?.done && (
             <>
-              <div className={heading} style={{ borderColor: 'var(--border)', color: 'var(--text-dim)' }}>Sonuç</div>
+              <div className={heading} style={{ borderColor: 'var(--border)', color: 'var(--text-dim)' }}>{L('Sonuç')}</div>
               <pre className="px-3 py-2 text-[12px] font-mono-sql whitespace-pre-wrap" style={{ color: state.error ? 'var(--err)' : undefined }}>
-                {state.error || state.output || 'Tamamlandı.'}
+                {state.error || state.output || L('Tamamlandı.')}
               </pre>
             </>
           )}

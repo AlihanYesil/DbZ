@@ -13,6 +13,7 @@ import {
   listObjects,
   transfer,
 } from '../lib/transfer'
+import { L, locale } from '../i18n'
 
 interface Side {
   connectionId: string
@@ -25,20 +26,20 @@ interface Side {
 const EMPTY: Side = { connectionId: '', database: '', databases: [], loading: false, error: '' }
 
 const GROUPS: { title: string; kinds: ObjectKind[] }[] = [
-  { title: 'Tablolar', kinds: ['table'] },
+  { title: L('Tablolar'), kinds: ['table'] },
   { title: 'View', kinds: ['view', 'matview'] },
   { title: 'Procedure', kinds: ['procedure'] },
   { title: 'Function', kinds: ['function'] },
 ]
 
 const OPTIONS: { key: keyof TransferOptions; label: string }[] = [
-  { key: 'createTables', label: 'Tabloları oluştur' },
-  { key: 'copyData', label: 'Kayıtları aktar' },
-  { key: 'indexes', label: "Index'ler" },
-  { key: 'foreignKeys', label: "Foreign key'ler" },
-  { key: 'triggers', label: "Trigger'lar" },
-  { key: 'dropExisting', label: 'Hedefte varsa sil ve yeniden oluştur' },
-  { key: 'continueOnError', label: 'Hatada devam et' },
+  { key: 'createTables', label: L('Tabloları oluştur') },
+  { key: 'copyData', label: L('Kayıtları aktar') },
+  { key: 'indexes', label: L('Index\'ler') },
+  { key: 'foreignKeys', label: L('Foreign key\'ler') },
+  { key: 'triggers', label: L('Trigger\'lar') },
+  { key: 'dropExisting', label: L('Hedefte varsa sil ve yeniden oluştur') },
+  { key: 'continueOnError', label: L('Hatada devam et') },
 ]
 
 const keyOf = (o: TransferObject) => `${o.kind}|${o.schema}|${o.name}`
@@ -86,7 +87,7 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
       set((s) => (s.connectionId === connectionId ? { ...s, loading: false, ...next } : s))
     try {
       const res = await rpc<ConnectionTestResult>('connections.connect', { connectionId })
-      if (!res.ok) throw new Error(res.error || 'Bağlantı kurulamadı')
+      if (!res.ok) throw new Error(res.error || L('Bağlantı kurulamadı'))
       apply({ databases: await rpc<DatabaseInfo[]>('schema.databases', { connectionId }) })
     } catch (e) {
       apply({ error: (e as Error).message })
@@ -144,10 +145,10 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
       progress: setProgress,
       cancelled: () => cancelRef.current,
     })
-    const rows = `${result.rows.toLocaleString('tr-TR')} satır`
-    if (result.cancelled) append('warn', `İptal edildi. ${rows} aktarıldı; yazılan veriler hedefte kalır.`)
-    else if (result.errors) append('error', `Bitti: ${result.errors} hata, ${rows} aktarıldı.`)
-    else append('ok', `Aktarım tamamlandı: ${rows}.`)
+    const rows = L('{0} satır', result.rows.toLocaleString(locale))
+    if (result.cancelled) append('warn', L('İptal edildi. {0} aktarıldı; yazılan veriler hedefte kalır.', rows))
+    else if (result.errors) append('error', L('Bitti: {0} hata, {1} aktarıldı.', result.errors, rows))
+    else append('ok', L('Aktarım tamamlandı: {0}.', rows))
     setRunning(false)
   }
 
@@ -179,7 +180,7 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
         value={side.connectionId}
         onChange={(e) => pickConnection(set, e.target.value)}
       >
-        <option value="">Bağlantı seçin…</option>
+        <option value="">{L('Bağlantı seçin…')}</option>
         {connections.map((c) => (
           <option key={c.id} value={c.id}>
             {c.name} ({engineLabel(c.engine)})
@@ -193,7 +194,7 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
         value={side.database}
         onChange={(e) => set((s) => ({ ...s, database: e.target.value }))}
       >
-        <option value="">{side.loading ? 'Bağlanıyor…' : 'Veritabanı seçin…'}</option>
+        <option value="">{side.loading ? L('Bağlanıyor…') : L('Veritabanı seçin…')}</option>
         {side.databases.map((d) => (
           <option key={d.name} value={d.name}>
             {d.name}
@@ -223,13 +224,13 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
       >
         <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <span className="inline-flex items-center gap-2 text-[14px] font-semibold">
-            <ArrowLeftRight size={16} style={{ color: 'var(--accent)' }} /> Veri Transferi
+            <ArrowLeftRight size={16} style={{ color: 'var(--accent)' }} /> {L('Veri Transferi')}
           </span>
           <button
             type="button"
             onClick={onClose}
             disabled={running}
-            title={running ? 'Önce aktarımı iptal edin' : 'Kapat'}
+            title={running ? L('Önce aktarımı iptal edin') : L('Kapat')}
             className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35"
           >
             <X size={15} />
@@ -238,20 +239,19 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
 
         <div className="p-4 space-y-3 overflow-y-auto">
           <div className="flex items-start gap-3">
-            {sidePicker('Kaynak', source, setSource)}
+            {sidePicker(L('Kaynak'), source, setSource)}
             <ArrowRight size={18} className="mt-9 shrink-0" style={{ color: 'var(--text-dim)' }} />
-            {sidePicker('Hedef', target, setTarget)}
+            {sidePicker(L('Hedef'), target, setTarget)}
           </div>
 
           {sameChoice && (
             <div className="text-[11.5px]" style={{ color: 'var(--err)' }}>
-              Kaynak ve hedef aynı veritabanı olamaz.
+              {L('Kaynak ve hedef aynı veritabanı olamaz.')}
             </div>
           )}
           {crossEngine && (
             <div className="text-[11.5px]" style={{ color: 'var(--warn)' }}>
-              Farklı sistemler arası aktarımda yalnızca tablolar, veriler, anahtarlar ve basit index'ler taşınır.
-              Varsayılan değerler, check kuralları ve kod nesneleri taşınmaz.
+              {L('Farklı sistemler arası aktarımda yalnızca tablolar, veriler, anahtarlar ve basit index\'ler taşınır. Varsayılan değerler, check kuralları ve kod nesneleri taşınmaz.')}
             </div>
           )}
 
@@ -261,23 +261,23 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
                 <input
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
-                  placeholder="Nesne ara…"
+                  placeholder={L('Nesne ara…')}
                   className={fieldClass}
                   style={fieldStyle}
                 />
                 <span className="text-[11px] shrink-0 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                  {chosen.length} seçili
+                  {chosen.length} {L('seçili')}
                 </span>
               </div>
               <div className="flex-1 overflow-y-auto p-2 text-[12px]">
                 {loadingObjects ? (
                   <div className="flex items-center gap-2" style={{ color: 'var(--text-muted)' }}>
-                    <Loader2 size={13} className="animate-spin" /> Nesneler okunuyor…
+                    <Loader2 size={13} className="animate-spin" /> {L('Nesneler okunuyor…')}
                   </div>
                 ) : objectError ? (
                   <div style={{ color: 'var(--err)' }}>{objectError}</div>
                 ) : objects.length === 0 ? (
-                  <div style={{ color: 'var(--text-dim)' }}>Kaynak veritabanı seçince nesneler burada listelenir.</div>
+                  <div style={{ color: 'var(--text-dim)' }}>{L('Kaynak veritabanı seçince nesneler burada listelenir.')}</div>
                 ) : (
                   GROUPS.map((g) => {
                     const list = visible.filter((o) => g.kinds.includes(o.kind))
@@ -319,7 +319,7 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
 
             <div className="space-y-1.5 text-[12px]">
               <div className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-dim)' }}>
-                Seçenekler
+                {L('Seçenekler')}
               </div>
               {OPTIONS.map((o) => (
                 <label key={o.key} className="flex items-start gap-2 cursor-pointer">
@@ -349,7 +349,7 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
               <div className="flex justify-between text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
                 <span className="truncate">{progress.step}</span>
                 <span className="shrink-0">
-                  {progress.done}/{progress.total} nesne • {progress.rows.toLocaleString('tr-TR')} satır
+                  {progress.done}/{progress.total} {L('nesne •')} {progress.rows.toLocaleString(locale)} {L('satır')}
                 </span>
               </div>
             </div>
@@ -372,16 +372,15 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
           {confirmDrop && (
             <div className="rounded-xl border p-3 space-y-2 text-[12px]" style={{ borderColor: 'var(--err)', background: 'var(--err-soft)' }}>
               <div className="font-semibold">
-                Hedefteki “{target.database}” veritabanında şu {confirmDrop.length} nesne silinip yeniden oluşturulacak.
-                İçlerindeki veriler geri getirilemez.
+                {L('Hedefteki “')}{target.database}{L('” veritabanında şu')} {confirmDrop.length} {L('nesne silinip yeniden oluşturulacak. İçlerindeki veriler geri getirilemez.')}
               </div>
               <div className="max-h-[80px] overflow-y-auto font-mono-sql text-[11.5px]">{confirmDrop.join(', ')}</div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setConfirmDrop(null)} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">
-                  Vazgeç
+                  {L('Vazgeç')}
                 </button>
                 <button type="button" onClick={execute} className="px-3 py-1.5 rounded-lg font-semibold text-white" style={{ background: 'var(--err)' }}>
-                  Sil ve aktar
+                  {L('Sil ve aktar')}
                 </button>
               </div>
             </div>
@@ -396,7 +395,7 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[12px] font-semibold"
               style={{ background: 'var(--err-soft)', color: 'var(--err)' }}
             >
-              <Square size={11} fill="currentColor" /> İptal
+              <Square size={11} fill="currentColor" /> {L('İptal')}
             </button>
           ) : (
             <button
@@ -406,7 +405,7 @@ export function TransferModal({ connections, onClose }: { connections: Connectio
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[12px] font-semibold text-white disabled:opacity-40"
               style={{ background: 'var(--accent-solid)' }}
             >
-              <Play size={11} fill="currentColor" /> Başlat
+              <Play size={11} fill="currentColor" /> {L('Başlat')}
             </button>
           )}
         </div>

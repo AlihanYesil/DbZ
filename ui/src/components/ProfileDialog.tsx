@@ -3,11 +3,12 @@ import React, { useEffect, useState } from 'react'
 import { Copy, Loader2, X } from 'lucide-react'
 import { CellValue } from '../types/db'
 import { ColumnProfile, profileColumn, profileColumns, ProfileTarget } from '../lib/profile'
+import { L, locale } from '../i18n'
 
 const show = (v: CellValue) => (v === null || v === undefined ? '—' : String(v))
-const number = (v: number) => v.toLocaleString('tr-TR')
-const percent = (part: number, total: number) => (total ? `%${((part / total) * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}` : '—')
-const average = (v: CellValue) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 2 }))
+const number = (v: number) => v.toLocaleString(locale)
+const percent = (part: number, total: number) => (total ? `%${((part / total) * 100).toLocaleString(locale, { maximumFractionDigits: 1 })}` : '—')
+const average = (v: CellValue) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Number(v).toLocaleString(locale, { maximumFractionDigits: 2 }))
 
 export function ProfileDialog({ target, onClose, onToast }: { target: ProfileTarget; onClose: () => void; onToast: (message: string) => void }) {
   const [rows, setRows] = useState<ColumnProfile[]>([])
@@ -41,10 +42,10 @@ export function ProfileDialog({ target, onClose, onToast }: { target: ProfileTar
   }, [target])
 
   const copy = () => {
-    const head = ['Sütun', 'Tür', 'Satır', 'Dolu', 'NULL', 'Farklı', 'En küçük', 'En büyük', 'Ortalama', 'En sık']
+    const head = [L('Sütun'), L('Tür'), L('Satır'), L('Dolu'), 'NULL', L('Farklı'), L('En küçük'), L('En büyük'), L('Ortalama'), L('En sık')]
     const body = rows.map((r) => [r.name, r.type, r.total, r.filled, r.total - r.filled, r.distinct ?? '', show(r.min), show(r.max), r.avg ?? '', (r.top ?? []).map((t) => `${show(t.value)} (${t.count})`).join(', ')])
     void navigator.clipboard?.writeText([head, ...body].map((r) => r.map((v) => String(v).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n'))
-    onToast('Profil kopyalandı')
+    onToast(L('Profil kopyalandı'))
   }
 
   return (
@@ -52,8 +53,8 @@ export function ProfileDialog({ target, onClose, onToast }: { target: ProfileTar
       <div className="w-full max-w-[1200px] max-h-full flex flex-col rounded-2xl overflow-hidden text-[12px] animate-pop" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
         <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-[14px] font-semibold">
-            Veri Profili: {target.schema}.{target.name}
-            {rows[0] && <span className="ml-2 font-normal" style={{ color: 'var(--text-muted)' }}>{number(rows[0].total)} satır</span>}
+            {L('Veri Profili:')} {target.schema}.{target.name}
+            {rows[0] && <span className="ml-2 font-normal" style={{ color: 'var(--text-muted)' }}>{number(rows[0].total)} {L('satır')}</span>}
           </h3>
           <div className="flex items-center gap-2">
             {!done && (
@@ -62,9 +63,9 @@ export function ProfileDialog({ target, onClose, onToast }: { target: ProfileTar
               </span>
             )}
             <button type="button" onClick={copy} disabled={!rows.length} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-40">
-              <Copy size={13} /> Kopyala
+              <Copy size={13} /> {L('Kopyala')}
             </button>
-            <button type="button" onClick={onClose} title="Kapat" className="p-1 rounded-lg hover:bg-[var(--bg-hover)]">
+            <button type="button" onClick={onClose} title={L('Kapat')} className="p-1 rounded-lg hover:bg-[var(--bg-hover)]">
               <X size={15} />
             </button>
           </div>
@@ -74,7 +75,7 @@ export function ProfileDialog({ target, onClose, onToast }: { target: ProfileTar
           <table className="w-full border-collapse select-text">
             <thead className="sticky top-0" style={{ background: 'var(--bg-elevated)' }}>
               <tr>
-                {['Sütun', 'Doluluk', 'NULL', 'Farklı değer', 'En küçük', 'En büyük', 'Ortalama', 'En sık değerler'].map((h) => (
+                {[L('Sütun'), L('Doluluk'), 'NULL', L('Farklı değer'), L('En küçük'), L('En büyük'), L('Ortalama'), L('En sık değerler')].map((h) => (
                   <th key={h} className="px-3 py-2 text-left font-semibold whitespace-nowrap">{h}</th>
                 ))}
               </tr>
@@ -100,7 +101,7 @@ export function ProfileDialog({ target, onClose, onToast }: { target: ProfileTar
                       <td className="px-3 py-2 tabular-nums whitespace-nowrap">
                         {r.distinct === null ? '—' : number(r.distinct)}
                         {r.distinct !== null && r.total > 0 && r.distinct === r.total && (
-                          <span className="ml-1.5 text-[10px] px-1.5 rounded-full" style={{ background: 'var(--bg-hover)', color: 'var(--accent)' }}>benzersiz</span>
+                          <span className="ml-1.5 text-[10px] px-1.5 rounded-full" style={{ background: 'var(--bg-hover)', color: 'var(--accent)' }}>{L('benzersiz')}</span>
                         )}
                       </td>
                       <td className="px-3 py-2 max-w-[140px] truncate font-mono-sql" title={show(r.min)}>{show(r.min)}</td>
@@ -108,7 +109,7 @@ export function ProfileDialog({ target, onClose, onToast }: { target: ProfileTar
                       <td className="px-3 py-2 tabular-nums">{average(r.avg)}</td>
                       <td className="px-3 py-2 min-w-[220px]">
                         {r.distinct !== null && r.distinct === r.total && r.total > 5 ? (
-                          <span style={{ color: 'var(--text-dim)' }}>her değer bir kez</span>
+                          <span style={{ color: 'var(--text-dim)' }}>{L('her değer bir kez')}</span>
                         ) : (
                           (r.top ?? []).map((t, i) => (
                             <div key={i} className="flex justify-between gap-3 font-mono-sql">

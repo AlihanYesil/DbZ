@@ -14,6 +14,7 @@ import {
   Square,
   X,
 } from 'lucide-react'
+import { L, locale } from '../i18n'
 
 const PAGE_SIZES = [100, 250, 500, 1000, 5000]
 
@@ -78,15 +79,15 @@ export function RecordBar(p: RecordBarProps) {
         <div className="flex items-center gap-0.5">
           {p.editable && (
             <>
-              <IconBtn title="Yeni satır ekle" onClick={p.onAdd}><Plus size={15} /></IconBtn>
-              <IconBtn title="Seçili satırı sil (tekrar basınca silme işareti kalkar)" disabled={!p.canDelete} onClick={p.onDelete}><Minus size={15} /></IconBtn>
+              <IconBtn title={L('Yeni satır ekle')} onClick={p.onAdd}><Plus size={15} /></IconBtn>
+              <IconBtn title={L('Seçili satırı sil (tekrar basınca silme işareti kalkar)')} disabled={!p.canDelete} onClick={p.onDelete}><Minus size={15} /></IconBtn>
               {/* Kapatılmıyor: açık hücre düzenlemesi, tıklayınca önce tamamlanır */}
-              <IconBtn title="Değişiklikleri kaydet (Ctrl+S)" dim={!p.dirty} color="var(--ok)" onClick={p.onSave}><Check size={15} /></IconBtn>
-              <IconBtn title="Değişiklikleri geri al (Esc)" dim={!p.dirty} color="var(--err)" onClick={p.onDiscard}><X size={15} /></IconBtn>
+              <IconBtn title={L('Değişiklikleri kaydet (Ctrl+S)')} dim={!p.dirty} color="var(--ok)" onClick={p.onSave}><Check size={15} /></IconBtn>
+              <IconBtn title={L('Değişiklikleri geri al (Esc)')} dim={!p.dirty} color="var(--err)" onClick={p.onDiscard}><X size={15} /></IconBtn>
             </>
           )}
-          <IconBtn title="Yenile" onClick={p.onRefresh}><RefreshCw size={14} className={p.loading ? 'animate-spin' : ''} /></IconBtn>
-          <IconBtn title="Çalışan sorguyu durdur" disabled={!p.loading} color="var(--err)" onClick={p.onStop}><Square size={12} fill="currentColor" /></IconBtn>
+          <IconBtn title={L('Yenile')} onClick={p.onRefresh}><RefreshCw size={14} className={p.loading ? 'animate-spin' : ''} /></IconBtn>
+          <IconBtn title={L('Çalışan sorguyu durdur')} disabled={!p.loading} color="var(--err)" onClick={p.onStop}><Square size={12} fill="currentColor" /></IconBtn>
         </div>
 
         <div className="flex items-center gap-0.5">
@@ -97,8 +98,8 @@ export function RecordBar(p: RecordBarProps) {
             onChange={(e) => setPageDraft(e.target.value.replace(/\D/g, ''))}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             onBlur={commitPage}
-            title={p.totalPages ? `Sayfa numarası (toplam ${p.totalPages})` : 'Sayfa numarası'}
-            aria-label="Sayfa numarası"
+            title={p.totalPages ? L('Sayfa numarası (toplam {0})', p.totalPages) : L('Sayfa numarası')}
+            aria-label={L('Sayfa numarası')}
             className="w-11 text-center py-0.5 rounded-md outline-none border focus:border-[var(--accent)]"
             style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text)' }}
           />
@@ -106,12 +107,12 @@ export function RecordBar(p: RecordBarProps) {
           <IconBtn title={p.last.title} disabled={p.last.disabled} onClick={p.last.run}><ChevronsRight size={15} /></IconBtn>
 
           <div className="relative">
-            <IconBtn title="Sayfa başına kayıt sayısı" onClick={() => setSettings((v) => !v)}><Settings size={14} /></IconBtn>
+            <IconBtn title={L('Sayfa başına kayıt sayısı')} onClick={() => setSettings((v) => !v)}><Settings size={14} /></IconBtn>
             {settings && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setSettings(false)} />
                 <div className="absolute right-0 bottom-full mb-1 w-44 rounded-xl p-1 z-50 animate-pop" style={{ background: 'var(--bg-elevated)', boxShadow: 'var(--shadow-md)' }}>
-                  <div className="px-2.5 py-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>Sayfa başına kayıt</div>
+                  <div className="px-2.5 py-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>{L('Sayfa başına kayıt')}</div>
                   {PAGE_SIZES.map((n) => (
                     <button
                       key={n}
@@ -123,7 +124,7 @@ export function RecordBar(p: RecordBarProps) {
                       className="flex w-full items-center justify-between px-2.5 py-1 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]"
                       style={{ color: 'var(--text)' }}
                     >
-                      {n.toLocaleString('tr-TR')}
+                      {n.toLocaleString(locale)}
                       {n === p.pageSize && <Check size={13} />}
                     </button>
                   ))}
@@ -133,8 +134,8 @@ export function RecordBar(p: RecordBarProps) {
           </div>
 
           <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
-          <IconBtn title="Tablo görünümü" active={p.view === 'grid'} onClick={() => p.onView('grid')}><Grid3x3 size={14} /></IconBtn>
-          <IconBtn title="Form görünümü (tek kayıt)" active={p.view === 'form'} onClick={() => p.onView('form')}><Rows3 size={14} /></IconBtn>
+          <IconBtn title={L('Tablo görünümü')} active={p.view === 'grid'} onClick={() => p.onView('grid')}><Grid3x3 size={14} /></IconBtn>
+          <IconBtn title={L('Form görünümü (tek kayıt)')} active={p.view === 'form'} onClick={() => p.onView('form')}><Rows3 size={14} /></IconBtn>
         </div>
       </div>
 

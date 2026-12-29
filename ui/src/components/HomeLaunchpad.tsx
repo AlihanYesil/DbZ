@@ -13,6 +13,7 @@ import { ConnectionProfile, HistoryEntry } from '../types/db'
 import { formatRelativeTime } from '../lib/utils'
 import { EngineBadge, DbzLogo } from './EngineBadge'
 import { ConnectionFiles } from './ConnectionFiles'
+import { L } from '../i18n'
 
 interface HomeLaunchpadProps {
   connections: ConnectionProfile[]
@@ -50,16 +51,16 @@ export function HomeLaunchpad({
                   db<span style={{ color: 'var(--accent)' }}>Z</span>
                 </h1>
                 <p className="text-[12.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  PostgreSQL, SQL Server, MySQL / MariaDB, Oracle, MongoDB, Redis ve SQLite için ultra-hızlı yerel veritabanı istemcisi
+                  {L('PostgreSQL, SQL Server, MySQL / MariaDB, Oracle, MongoDB, Redis ve SQLite için ultra-hızlı yerel veritabanı istemcisi')}
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-4 pt-1 text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
               <span className="inline-flex items-center gap-1.5">
-                <Zap size={13} style={{ color: 'var(--accent)' }} /> Yerel .NET 10
+                <Zap size={13} style={{ color: 'var(--accent)' }} /> {L('Yerel .NET 10')}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck size={13} style={{ color: 'var(--ok)' }} /> DPAPI Şifreli Kayıt
+                <ShieldCheck size={13} style={{ color: 'var(--ok)' }} /> {L('DPAPI Şifreli Kayıt')}
               </span>
             </div>
           </div>
@@ -71,7 +72,7 @@ export function HomeLaunchpad({
               className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-[12.5px] font-medium border transition-colors hover:bg-[var(--bg-hover)]"
               style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
             >
-              <Command size={14} /> Komut Paleti
+              <Command size={14} /> {L('Komut Paleti')}
               <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono-sql" style={{ background: 'var(--bg-elevated)' }}>Ctrl+K</kbd>
             </button>
             <button
@@ -80,7 +81,7 @@ export function HomeLaunchpad({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[12.5px] font-semibold text-white transition-all hover:brightness-110 shadow-lg"
               style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)' }}
             >
-              <Plus size={15} /> Yeni Bağlantı
+              <Plus size={15} /> {L('Yeni Bağlantı')}
             </button>
           </div>
         </div>
@@ -89,7 +90,7 @@ export function HomeLaunchpad({
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[12px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-              Bağlantılarınız ({connections.length})
+              {L('Bağlantılarınız (')}{connections.length})
             </h2>
             <ConnectionFiles connections={connections} onImported={onConnectionsImported} onToast={onToast} />
           </div>
@@ -117,9 +118,9 @@ export function HomeLaunchpad({
                 </div>
               </div>
               <div className="max-w-md mx-auto space-y-1">
-                <h3 className="text-[16px] font-semibold">İlk veritabanı bağlantınızı oluşturun</h3>
+                <h3 className="text-[16px] font-semibold">{L('İlk veritabanı bağlantınızı oluşturun')}</h3>
                 <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-                  Bağlantı URI veya string'i yapıştırarak saniyeler içinde başlayabilir, tablolarınızı görüntüleyebilir ve SQL sorguları çalıştırabilirsiniz.
+                  {L('Bağlantı URI veya string\'i yapıştırarak saniyeler içinde başlayabilir, tablolarınızı görüntüleyebilir ve SQL sorguları çalıştırabilirsiniz.')}
                 </p>
               </div>
               <button
@@ -128,7 +129,7 @@ export function HomeLaunchpad({
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-semibold text-white"
                 style={{ background: 'var(--accent-solid)' }}
               >
-                <Plus size={15} /> Bağlantı Ekle
+                <Plus size={15} /> {L('Bağlantı Ekle')}
               </button>
             </div>
           ) : (
@@ -163,7 +164,7 @@ export function HomeLaunchpad({
 
                     <div className="flex items-center justify-between pt-2 border-t text-[11.5px]" style={{ borderColor: 'var(--border)' }}>
                       <span style={{ color: isConnected ? 'var(--ok)' : 'var(--text-muted)' }}>
-                        {isConnected ? '● Bağlı' : c.lastConnectedAt ? `Son: ${formatRelativeTime(c.lastConnectedAt)}` : 'Hazır'}
+                        {isConnected ? L('● Bağlı') : c.lastConnectedAt ? L('Son: {0}', formatRelativeTime(c.lastConnectedAt)) : L('Hazır')}
                       </span>
                       <button
                         type="button"
@@ -174,7 +175,7 @@ export function HomeLaunchpad({
                         className="inline-flex items-center gap-1 font-semibold px-2 py-1 rounded-lg hover:bg-[var(--bg-hover)]"
                         style={{ color: 'var(--accent)' }}
                       >
-                        <FileCode2 size={12.5} /> Sorgu <ArrowRight size={11.5} />
+                        <FileCode2 size={12.5} /> {L('Sorgu')} <ArrowRight size={11.5} />
                       </button>
                     </div>
                   </div>
@@ -188,12 +189,12 @@ export function HomeLaunchpad({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="md:col-span-2 space-y-2.5">
             <h2 className="text-[12px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-              Son Sorgular
+              {L('Son Sorgular')}
             </h2>
             <div className="rounded-2xl border overflow-hidden divide-y" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)' }}>
               {history.length === 0 ? (
                 <div className="p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-                  Çalıştırdığınız sorgular burada listelenecek.
+                  {L('Çalıştırdığınız sorgular burada listelenecek.')}
                 </div>
               ) : (
                 history.slice(0, 5).map((h) => {
@@ -230,17 +231,17 @@ export function HomeLaunchpad({
 
           <div className="space-y-2.5">
             <h2 className="text-[12px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-              Kısayollar
+              {L('Kısayollar')}
             </h2>
             <div className="rounded-2xl border p-4 space-y-2.5 text-[12px]" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)' }}>
-              <ShortcutRow keys="Ctrl + F" label="Yeni sorgu sekmesi" />
-              <ShortcutRow keys="Ctrl + K" label="Komut paleti" />
-              <ShortcutRow keys="Ctrl + Enter" label="Sorguyu çalıştır" />
-              <ShortcutRow keys="F5" label="Seçili / tüm sorgu" />
-              <ShortcutRow keys="Ctrl + Shift + F" label="SQL formatla" />
-              <ShortcutRow keys="Esc" label="Seçimi kapat / değişiklikleri geri al" />
-              <ShortcutRow keys="Ctrl + S" label="Kaydet (sorgu / tablo değişiklikleri)" />
-              <ShortcutRow keys="Ctrl + W" label="Sekmeyi kapat" />
+              <ShortcutRow keys="Ctrl + F" label={L('Yeni sorgu sekmesi')} />
+              <ShortcutRow keys="Ctrl + K" label={L('Komut paleti')} />
+              <ShortcutRow keys="Ctrl + Enter" label={L('Sorguyu çalıştır')} />
+              <ShortcutRow keys="F5" label={L('Seçili / tüm sorgu')} />
+              <ShortcutRow keys="Ctrl + Shift + F" label={L('SQL formatla')} />
+              <ShortcutRow keys="Esc" label={L('Seçimi kapat / değişiklikleri geri al')} />
+              <ShortcutRow keys="Ctrl + S" label={L('Kaydet (sorgu / tablo değişiklikleri)')} />
+              <ShortcutRow keys="Ctrl + W" label={L('Sekmeyi kapat')} />
             </div>
           </div>
         </div>

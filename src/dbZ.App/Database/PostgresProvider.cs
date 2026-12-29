@@ -554,7 +554,7 @@ public sealed class PostgresProvider : IDatabaseProvider
             };
             conn.Notice += notice;
             lease.OnRelease(() => conn.Notice -= notice);
-            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.");
+            if (lease.Renewed) result.Messages.Add(Msg.T("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.", "Connection renewed: the open transaction and temporary tables were lost."));
 
             await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = 0 };
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
@@ -573,8 +573,8 @@ public sealed class PostgresProvider : IDatabaseProvider
             sw.Stop();
             result.ElapsedMs = sw.ElapsedMilliseconds;
             result.Messages.Add(result.Columns.Count > 0
-                ? $"{result.RowCount:N0} satır döndü ({result.ElapsedMs} ms){(result.Truncated ? " — limit uygulandı" : "")}"
-                : $"Komut başarıyla çalıştırıldı ({result.ElapsedMs} ms){(result.AffectedRows >= 0 ? $" • {result.AffectedRows:N0} satır etkilendi" : "")}");
+                ? Msg.Rows(result.RowCount, result.ElapsedMs, result.Truncated)
+                : Msg.Done(result.ElapsedMs, result.AffectedRows));
             return result;
         }
         catch (OperationCanceledException)
@@ -586,7 +586,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                 Ok = false,
                 Cancelled = true,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Error = "Sorgu kullanıcı tarafından iptal edildi.",
+                Error = Msg.T("Sorgu kullanıcı tarafından iptal edildi.", "The query was cancelled by the user."),
             };
         }
         catch (PostgresException pgEx)
@@ -600,7 +600,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                     Ok = false,
                     Cancelled = true,
                     ElapsedMs = sw.ElapsedMilliseconds,
-                    Error = "Sorgu iptal edildi.",
+                    Error = Msg.T("Sorgu iptal edildi.", "Query cancelled."),
                 };
             }
             return new QueryResult
@@ -609,7 +609,7 @@ public sealed class PostgresProvider : IDatabaseProvider
                 Ok = false,
                 ElapsedMs = sw.ElapsedMilliseconds,
                 Error = pgEx.MessageText + (string.IsNullOrEmpty(pgEx.Detail) ? "" : $"\nDetay: {pgEx.Detail}") +
-                        (string.IsNullOrEmpty(pgEx.Hint) ? "" : $"\nİpucu: {pgEx.Hint}"),
+                        (string.IsNullOrEmpty(pgEx.Hint) ? "" : Msg.T($"\nİpucu: {pgEx.Hint}", $"\nHint: {pgEx.Hint}")),
                 ErrorPosition = pgEx.Position > 0 ? pgEx.Position : null,
             };
         }

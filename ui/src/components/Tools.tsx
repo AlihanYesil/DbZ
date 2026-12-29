@@ -11,6 +11,7 @@ import { describeTable } from '../lib/tableDesign'
 import { listObjects } from '../lib/transfer'
 import { saveBinary } from '../lib/saveFile'
 import { fullTools, quoteIdent } from '../lib/utils'
+import { L } from '../i18n'
 
 export type ToolKind = 'monitor' | 'search' | 'dump' | 'sync' | 'jobs'
 
@@ -28,11 +29,11 @@ const BUTTON = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12
 const primary = { background: 'var(--accent-solid)' }
 
 const TITLES: Record<ToolKind, string> = {
-  monitor: 'Sunucu İzleme',
-  search: 'Veritabanında Ara',
-  dump: 'SQL Yedeği',
-  sync: 'Eşitleme',
-  jobs: 'Otomasyon',
+  monitor: L('Sunucu İzleme'),
+  search: L('Veritabanında Ara'),
+  dump: L('SQL Yedeği'),
+  sync: L('Eşitleme'),
+  jobs: L('Otomasyon'),
 }
 
 export function ToolModal({ tool, onClose, ...rest }: Props) {
@@ -43,7 +44,7 @@ export function ToolModal({ tool, onClose, ...rest }: Props) {
       <div role="dialog" aria-label={TITLES[tool]} className="w-full max-w-[900px] h-[620px] max-h-full flex flex-col rounded-2xl animate-pop overflow-hidden text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
         <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <span className="text-[14px] font-semibold">{TITLES[tool]}</span>
-          <button type="button" onClick={onClose} disabled={busy} title="Kapat" className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35"><X size={15} /></button>
+          <button type="button" onClick={onClose} disabled={busy} title={L('Kapat')} className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35"><X size={15} /></button>
         </div>
         <div className="flex-1 flex flex-col gap-3 p-4 overflow-auto">
           <Body {...rest} onClose={onClose} busy={busy} setBusy={setBusy} />
@@ -108,14 +109,14 @@ function useTarget(connections: ConnectionProfile[], initial: Props['initial'], 
   const picker = (label: string, withSchema: boolean) => (
     <div className="flex items-center gap-2 flex-wrap">
       {label && <span className="w-14 font-semibold">{label}</span>}
-      <select aria-label={`${label} bağlantı`} value={connectionId} onChange={(e) => { setConnectionId(e.target.value); setDatabase(''); setSchema('') }} className={FIELD} style={STYLE}>
+      <select aria-label={L('{0} bağlantı', label)} value={connectionId} onChange={(e) => { setConnectionId(e.target.value); setDatabase(''); setSchema('') }} className={FIELD} style={STYLE}>
         {usable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
-      <select aria-label={`${label} veritabanı`} value={database} onChange={(e) => setDatabase(e.target.value)} className={FIELD} style={STYLE}>
+      <select aria-label={L('{0} veritabanı', label)} value={database} onChange={(e) => setDatabase(e.target.value)} className={FIELD} style={STYLE}>
         {databases.map((d) => <option key={d}>{d}</option>)}
       </select>
       {withSchema && (
-        <select aria-label={`${label} şema`} value={schema} onChange={(e) => setSchema(e.target.value)} className={FIELD} style={STYLE}>
+        <select aria-label={L('{0} şema', label)} value={schema} onChange={(e) => setSchema(e.target.value)} className={FIELD} style={STYLE}>
           {schemas.map((s) => <option key={s}>{s}</option>)}
         </select>
       )}
@@ -186,26 +187,26 @@ function Monitor({ connections, initial }: BodyProps) {
     }
   }
 
-  if (!usable.length) return <div>SQL Server, PostgreSQL ya da MySQL bağlantısı gerekir.</div>
+  if (!usable.length) return <div>{L('SQL Server, PostgreSQL ya da MySQL bağlantısı gerekir.')}</div>
   return (
     <>
       <div className="flex items-center gap-3">
-        <select aria-label="İzlenecek bağlantı" value={id} onChange={(e) => setId(e.target.value)} className={FIELD} style={STYLE}>
+        <select aria-label={L('İzlenecek bağlantı')} value={id} onChange={(e) => setId(e.target.value)} className={FIELD} style={STYLE}>
           {usable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <button type="button" onClick={() => void load()} className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]" title="Yenile"><RefreshCw size={13} /></button>
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> 3 saniyede bir yenile</label>
-        <span style={{ color: 'var(--text-muted)' }}>{rows.length} oturum</span>
+        <button type="button" onClick={() => void load()} className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]" title={L('Yenile')}><RefreshCw size={13} /></button>
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> {L('3 saniyede bir yenile')}</label>
+        <span style={{ color: 'var(--text-muted)' }}>{rows.length} {L('oturum')}</span>
       </div>
       <ErrorBox text={error} />
       <Grid
-        head={['No', 'Kullanıcı', 'Veritabanı', 'Durum', 'İstemci', 'Sorgu']}
+        head={['No', L('Kullanıcı'), L('Veritabanı'), L('Durum'), L('İstemci'), L('Sorgu')]}
         rows={rows}
         action={(r) =>
           asking === r[0] ? (
-            <button type="button" onClick={() => void kill(r[0])} className="font-semibold" style={{ color: 'var(--err)' }}>Emin misin? Sonlandır</button>
+            <button type="button" onClick={() => void kill(r[0])} className="font-semibold" style={{ color: 'var(--err)' }}>{L('Emin misin? Sonlandır')}</button>
           ) : (
-            <button type="button" onClick={() => setAsking(r[0])} style={{ color: 'var(--err)' }}>Sonlandır</button>
+            <button type="button" onClick={() => setAsking(r[0])} style={{ color: 'var(--err)' }}>{L('Sonlandır')}</button>
           )
         }
       />
@@ -248,7 +249,7 @@ function Search({ connections, initial, onOpenQuery, onClose, busy, setBusy }: B
           setErrors((list) => [...list, `${t.name}: ${(e as Error).message}`])
         }
       }
-      setStatus(stop.current ? 'Durduruldu.' : `${tables.length} tablo tarandı.`)
+      setStatus(stop.current ? 'Durduruldu.' : L('{0} tablo tarandı.', tables.length))
     } catch (e) {
       setErrors([(e as Error).message])
     } finally {
@@ -260,21 +261,21 @@ function Search({ connections, initial, onOpenQuery, onClose, busy, setBusy }: B
     <>
       {target.picker('', false)}
       <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void run() }}>
-        <input aria-label="Aranan metin" autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Aranacak değer" className={`${FIELD} flex-1`} style={STYLE} />
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={allTypes} onChange={(e) => setAllTypes(e.target.checked)} /> Sayı ve tarihlerde de ara</label>
+        <input aria-label={L('Aranan metin')} autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder={L('Aranacak değer')} className={`${FIELD} flex-1`} style={STYLE} />
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={allTypes} onChange={(e) => setAllTypes(e.target.checked)} /> {L('Sayı ve tarihlerde de ara')}</label>
         {busy ? (
-          <button type="button" onClick={() => (stop.current = true)} className={BUTTON} style={{ background: 'var(--err)' }}>Durdur</button>
+          <button type="button" onClick={() => (stop.current = true)} className={BUTTON} style={{ background: 'var(--err)' }}>{L('Durdur')}</button>
         ) : (
-          <button type="submit" disabled={!term || !target.ready} className={BUTTON} style={primary}>Ara</button>
+          <button type="submit" disabled={!term || !target.ready} className={BUTTON} style={primary}>{L('Ara')}</button>
         )}
       </form>
       <div style={{ color: 'var(--text-muted)' }}>{status}</div>
       <Grid
-        head={['Şema', 'Tablo', 'Bulunan satır']}
+        head={[L('Şema'), L('Tablo'), L('Bulunan satır')]}
         rows={found.map((f) => [f.schema, f.table, f.count])}
         action={(r) => (
           <button type="button" style={{ color: 'var(--accent)' }} onClick={() => { const hit = found.find((f) => f.schema === r[0] && f.table === r[1])!; onOpenQuery(target.conn!, target.database, hit.where); onClose() }}>
-            Sorguda aç
+            {L('Sorguda aç')}
           </button>
         )}
       />
@@ -312,11 +313,11 @@ function Dump({ connections, initial, busy, setBusy }: BodyProps) {
   return (
     <>
       {target.picker('', false)}
-      <label className="flex items-center gap-1.5"><input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} /> Verileri de al</label>
+      <label className="flex items-center gap-1.5"><input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} /> {L('Verileri de al')}</label>
       <div style={{ color: 'var(--text-muted)' }}>
-        Geri yüklemek için boş bir veritabanına sağ tıklayıp “SQL Dosyası Çalıştır” deyin. Yedek bellekte hazırlanır; çok büyük veritabanları için sunucunun kendi yedek aracını kullanın.
+        {L('Geri yüklemek için boş bir veritabanına sağ tıklayıp “SQL Dosyası Çalıştır” deyin. Yedek bellekte hazırlanır; çok büyük veritabanları için sunucunun kendi yedek aracını kullanın.')}
       </div>
-      <div><button type="button" disabled={busy || !target.ready} onClick={() => void run()} className={BUTTON} style={primary}>{busy && <Loader2 size={13} className="animate-spin" />} Yedek al</button></div>
+      <div><button type="button" disabled={busy || !target.ready} onClick={() => void run()} className={BUTTON} style={primary}>{busy && <Loader2 size={13} className="animate-spin" />} {L('Yedek al')}</button></div>
       <div>{status}</div>
       <ErrorBox text={error} />
       {warnings.map((w) => <div key={w} style={{ color: 'var(--warn)' }}>{w}</div>)}
@@ -390,10 +391,10 @@ function Sync({ connections, initial, busy, setBusy }: BodyProps) {
         await dbQuery(target.conn!.id, target.database, statement)
         done++
       }
-      setStatus(`${done} komut çalıştırıldı.`)
+      setStatus(L('{0} komut çalıştırıldı.', done))
       setResult(null)
     } catch (e) {
-      setError(`${done} komut çalıştı, sonraki hata verdi: ${(e as Error).message}`)
+      setError(L('{0} komut çalıştı, sonraki hata verdi: {1}', done, (e as Error).message))
       setResult(null)
     } finally {
       setBusy(false)
@@ -406,41 +407,41 @@ function Sync({ connections, initial, busy, setBusy }: BodyProps) {
 
   return (
     <>
-      {source.picker('Kaynak', true)}
-      {target.picker('Hedef', true)}
+      {source.picker(L('Kaynak'), true)}
+      {target.picker(L('Hedef'), true)}
       <div className="flex items-center gap-3 flex-wrap">
-        <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'structure'} onChange={() => setMode('structure')} /> Yapı</label>
-        <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'data'} onChange={() => setMode('data')} /> Veri</label>
+        <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'structure'} onChange={() => setMode('structure')} /> {L('Yapı')}</label>
+        <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'data'} onChange={() => setMode('data')} /> {L('Veri')}</label>
         {mode === 'data' && (
-          <select aria-label="Eşitlenecek tablo" value={table} onChange={(e) => setTable(e.target.value)} className={FIELD} style={STYLE}>
+          <select aria-label={L('Eşitlenecek tablo')} value={table} onChange={(e) => setTable(e.target.value)} className={FIELD} style={STYLE}>
             {tables.map((t) => <option key={t}>{t}</option>)}
           </select>
         )}
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={extras} onChange={(e) => setExtras(e.target.checked)} />
-          {mode === 'structure' ? (withObjects ? 'Hedefteki fazla tablo, sütun ve nesneleri sil' : 'Hedefteki fazla tablo ve sütunları sil') : 'Hedefteki fazla satırları sil'}
+          {mode === 'structure' ? (withObjects ? L('Hedefteki fazla tablo, sütun ve nesneleri sil') : L('Hedefteki fazla tablo ve sütunları sil')) : L('Hedefteki fazla satırları sil')}
         </label>
         {mode === 'structure' && (
           <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={withObjects} onChange={(e) => setWithObjects(e.target.checked)} />
-            View, fonksiyon ve trigger'lar
+            {L('View, fonksiyon ve trigger\'lar')}
           </label>
         )}
-        <button type="button" disabled={busy || same || !source.ready || !target.ready} onClick={() => void compare()} className={BUTTON} style={primary}>{busy && <Loader2 size={13} className="animate-spin" />} Karşılaştır</button>
+        <button type="button" disabled={busy || same || !source.ready || !target.ready} onClick={() => void compare()} className={BUTTON} style={primary}>{busy && <Loader2 size={13} className="animate-spin" />} {L('Karşılaştır')}</button>
       </div>
-      {same && <div style={{ color: 'var(--warn)' }}>Kaynak ve hedef aynı.</div>}
+      {same && <div style={{ color: 'var(--warn)' }}>{L('Kaynak ve hedef aynı.')}</div>}
       <div style={{ color: 'var(--text-muted)' }}>{status}</div>
       <ErrorBox text={error} />
       {result && (
         <>
           {result.notes.map((n) => <div key={n} style={{ color: 'var(--text-secondary)' }}>{n}</div>)}
-          <textarea aria-label="Eşitleme betiği" readOnly value={script || 'Fark yok.'} className="flex-1 min-h-[140px] rounded-lg border p-2 font-mono-sql text-[11px]" style={STYLE} />
+          <textarea aria-label={L('Eşitleme betiği')} readOnly value={script || L('Fark yok.')} className="flex-1 min-h-[140px] rounded-lg border p-2 font-mono-sql text-[11px]" style={STYLE} />
           {result.statements.length > 0 && (
             <div>
               {asking ? (
-                <button type="button" onClick={() => void apply()} className={BUTTON} style={{ background: 'var(--err)' }}>Emin misin? {target.database} üzerinde çalıştır</button>
+                <button type="button" onClick={() => void apply()} className={BUTTON} style={{ background: 'var(--err)' }}>{L('Emin misin?')} {target.database} {L('üzerinde çalıştır')}</button>
               ) : (
-                <button type="button" onClick={() => setAsking(true)} className={BUTTON} style={primary}>Hedefte çalıştır ({result.statements.length} komut)</button>
+                <button type="button" onClick={() => setAsking(true)} className={BUTTON} style={primary}>{L('Hedefte çalıştır (')}{result.statements.length} {L('komut)')}</button>
               )}
             </div>
           )}
@@ -496,7 +497,7 @@ function Jobs({ connections, initial, busy, setBusy }: BodyProps) {
     act(async () => {
       const saved = await rpc<Job>('jobs.save', { ...job })
       setJob(saved)
-      return saved.schedule ? 'Kaydedildi ve Windows Görev Zamanlayıcı’ya eklendi.' : 'Kaydedildi (zamanlanmadı).'
+      return saved.schedule ? L('Kaydedildi ve Windows Görev Zamanlayıcı’ya eklendi.') : L('Kaydedildi (zamanlanmadı).')
     })
 
   const run = () =>
@@ -509,7 +510,7 @@ function Jobs({ connections, initial, busy, setBusy }: BodyProps) {
   return (
     <div className="flex gap-4 min-h-0 flex-1">
       <div className="w-52 shrink-0 space-y-1 overflow-auto">
-        <button type="button" onClick={() => setJob({ ...EMPTY, connectionId: usable[0]?.id ?? '' })} className="w-full text-left px-2 py-1 rounded-lg hover:bg-[var(--bg-hover)]" style={{ color: 'var(--accent)' }}>+ Yeni iş</button>
+        <button type="button" onClick={() => setJob({ ...EMPTY, connectionId: usable[0]?.id ?? '' })} className="w-full text-left px-2 py-1 rounded-lg hover:bg-[var(--bg-hover)]" style={{ color: 'var(--accent)' }}>{L('+ Yeni iş')}</button>
         {jobs.map((j) => (
           <button key={j.id} type="button" onClick={() => { setJob(j); setMessage(''); setError('') }} className="w-full text-left px-2 py-1 rounded-lg truncate hover:bg-[var(--bg-hover)]" style={{ background: j.id === job.id ? 'var(--bg-hover)' : undefined }}>
             {j.name} <span style={{ color: 'var(--text-dim)' }}>{j.schedule ? '⏱' : ''}</span>
@@ -517,33 +518,33 @@ function Jobs({ connections, initial, busy, setBusy }: BodyProps) {
         ))}
       </div>
       <div className="flex-1 min-w-0 flex flex-col gap-2">
-        <input aria-label="İş adı" placeholder="İş adı" value={job.name} onChange={(e) => patch({ name: e.target.value })} className={FIELD} style={STYLE} />
+        <input aria-label={L('İş adı')} placeholder={L('İş adı')} value={job.name} onChange={(e) => patch({ name: e.target.value })} className={FIELD} style={STYLE} />
         <div className="flex gap-2 flex-wrap">
-          <select aria-label="İş bağlantısı" value={job.connectionId} onChange={(e) => patch({ connectionId: e.target.value, database: '', kind: 'query' })} className={FIELD} style={STYLE}>
+          <select aria-label={L('İş bağlantısı')} value={job.connectionId} onChange={(e) => patch({ connectionId: e.target.value, database: '', kind: 'query' })} className={FIELD} style={STYLE}>
             {usable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <input aria-label="İş veritabanı" placeholder={`Veritabanı (${conn?.database ?? ''})`} value={job.database} onChange={(e) => patch({ database: e.target.value })} className={FIELD} style={STYLE} />
-          <select aria-label="İş türü" value={job.kind} onChange={(e) => patch({ kind: e.target.value as Job['kind'] })} className={FIELD} style={STYLE}>
-            <option value="query">Sorgu çalıştır (sonuç CSV)</option>
-            {conn?.engine === 'mssql' && <option value="backup">SQL Server yedeği (.bak)</option>}
+          <input aria-label={L('İş veritabanı')} placeholder={L('Veritabanı ({0})', conn?.database ?? '')} value={job.database} onChange={(e) => patch({ database: e.target.value })} className={FIELD} style={STYLE} />
+          <select aria-label={L('İş türü')} value={job.kind} onChange={(e) => patch({ kind: e.target.value as Job['kind'] })} className={FIELD} style={STYLE}>
+            <option value="query">{L('Sorgu çalıştır (sonuç CSV)')}</option>
+            {conn?.engine === 'mssql' && <option value="backup">{L('SQL Server yedeği (.bak)')}</option>}
           </select>
         </div>
-        {job.kind === 'query' && <textarea aria-label="İş sorgusu" placeholder="SQL" value={job.sql} onChange={(e) => patch({ sql: e.target.value })} className={`${FIELD} flex-1 min-h-[140px] font-mono-sql`} style={STYLE} />}
-        <input aria-label="Çıktı klasörü" placeholder={job.kind === 'backup' ? 'Sunucudaki klasör, ör. D:\\Yedek' : 'CSV klasörü, ör. C:\\Raporlar'} value={job.folder} onChange={(e) => patch({ folder: e.target.value })} className={FIELD} style={STYLE} />
+        {job.kind === 'query' && <textarea aria-label={L('İş sorgusu')} placeholder="SQL" value={job.sql} onChange={(e) => patch({ sql: e.target.value })} className={`${FIELD} flex-1 min-h-[140px] font-mono-sql`} style={STYLE} />}
+        <input aria-label={L('Çıktı klasörü')} placeholder={job.kind === 'backup' ? L('Sunucudaki klasör, ör. D:\\Yedek') : L('CSV klasörü, ör. C:\\Raporlar')} value={job.folder} onChange={(e) => patch({ folder: e.target.value })} className={FIELD} style={STYLE} />
         <div className="flex items-center gap-2">
-          <select aria-label="Zamanlama" value={job.schedule} onChange={(e) => patch({ schedule: e.target.value as Job['schedule'] })} className={FIELD} style={STYLE}>
-            <option value="">Zamanlama yok</option>
-            <option value="hourly">Saatte bir</option>
-            <option value="daily">Her gün</option>
-            <option value="weekly">Haftada bir</option>
+          <select aria-label={L('Zamanlama')} value={job.schedule} onChange={(e) => patch({ schedule: e.target.value as Job['schedule'] })} className={FIELD} style={STYLE}>
+            <option value="">{L('Zamanlama yok')}</option>
+            <option value="hourly">{L('Saatte bir')}</option>
+            <option value="daily">{L('Her gün')}</option>
+            <option value="weekly">{L('Haftada bir')}</option>
           </select>
-          {job.schedule && <input aria-label="Saat" type="time" value={job.time} onChange={(e) => patch({ time: e.target.value })} className={FIELD} style={STYLE} />}
+          {job.schedule && <input aria-label={L('Saat')} type="time" value={job.time} onChange={(e) => patch({ time: e.target.value })} className={FIELD} style={STYLE} />}
         </div>
-        <div style={{ color: 'var(--text-muted)' }}>Zamanlanmış işler dbZ kapalıyken de, bilgisayar açık ve oturumunuz açıkken çalışır.</div>
+        <div style={{ color: 'var(--text-muted)' }}>{L('Zamanlanmış işler dbZ kapalıyken de, bilgisayar açık ve oturumunuz açıkken çalışır.')}</div>
         <div className="flex gap-2">
-          <button type="button" disabled={busy || !job.name || !conn} onClick={() => void save()} className={BUTTON} style={primary}>Kaydet</button>
-          <button type="button" disabled={busy || !job.name || !conn} onClick={() => void run()} className={BUTTON} style={{ background: 'var(--ok)' }}>{busy && <Loader2 size={13} className="animate-spin" />} Kaydet ve şimdi çalıştır</button>
-          {job.id && <button type="button" disabled={busy} onClick={() => void act(async () => { await rpc('jobs.delete', { id: job.id }); setJob({ ...EMPTY, connectionId: usable[0]?.id ?? '' }); return 'Silindi.' })} className={BUTTON} style={{ background: 'var(--err)' }}>Sil</button>}
+          <button type="button" disabled={busy || !job.name || !conn} onClick={() => void save()} className={BUTTON} style={primary}>{L('Kaydet')}</button>
+          <button type="button" disabled={busy || !job.name || !conn} onClick={() => void run()} className={BUTTON} style={{ background: 'var(--ok)' }}>{busy && <Loader2 size={13} className="animate-spin" />} {L('Kaydet ve şimdi çalıştır')}</button>
+          {job.id && <button type="button" disabled={busy} onClick={() => void act(async () => { await rpc('jobs.delete', { id: job.id }); setJob({ ...EMPTY, connectionId: usable[0]?.id ?? '' }); return 'Silindi.' })} className={BUTTON} style={{ background: 'var(--err)' }}>{L('Sil')}</button>}
         </div>
         <div>{message}</div>
         <ErrorBox text={error} />

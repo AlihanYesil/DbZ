@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { CompletionItem, DbEngine } from '../types/db'
 import { quoteIdent, sqlString } from '../lib/utils'
+import { L } from '../i18n'
 
 interface SelectedTable {
   key: string
@@ -272,7 +273,7 @@ export function QueryBuilder({
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border)' }}
       >
         <div className="px-3 pt-2.5 pb-1.5 text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-          Tablo Seç ({completions.length})
+          {L('Tablo Seç (')}{completions.length})
         </div>
         <div className="px-2.5 pb-2">
           <div className="relative">
@@ -280,7 +281,7 @@ export function QueryBuilder({
             <input
               value={tableSearch}
               onChange={(e) => setTableSearch(e.target.value)}
-              placeholder="Tablo ara..."
+              placeholder={L('Tablo ara...')}
               className="w-full pl-7 pr-2 py-1 rounded-lg text-[11.5px] outline-none border"
               style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text)' }}
             />
@@ -290,8 +291,8 @@ export function QueryBuilder({
           {filteredTables.length === 0 ? (
             <div className="px-3 py-6 text-center text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
               {completions.length === 0
-                ? 'Önce sol gezginden bağlantıyı açın.'
-                : 'Tablo bulunamadı.'}
+                ? L('Önce sol gezginden bağlantıyı açın.')
+                : L('Tablo bulunamadı.')}
             </div>
           ) : (
             filteredTables.map((item) => {
@@ -325,9 +326,9 @@ export function QueryBuilder({
           {selectedTables.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center gap-2 text-center" style={{ color: 'var(--text-muted)' }}>
               <Table2 size={28} className="opacity-30" />
-              <div className="text-[13.5px] font-medium">Sol listeden tablo seçerek başlayın</div>
+              <div className="text-[13.5px] font-medium">{L('Sol listeden tablo seçerek başlayın')}</div>
               <div className="text-[11.5px] opacity-80">
-                İstediğiniz sütunları işaretleyin, JOIN / WHERE / ORDER BY ekleyin ve tek tıkla çalıştırın.
+                {L('İstediğiniz sütunları işaretleyin, JOIN / WHERE / ORDER BY ekleyin ve tek tıkla çalıştırın.')}
               </div>
             </div>
           ) : (
@@ -359,10 +360,10 @@ export function QueryBuilder({
                     </button>
                   </div>
                   <div className="flex items-center justify-between px-3 py-1 border-b text-[10.5px]" style={{ borderColor: 'var(--border)', color: 'var(--text-dim)' }}>
-                    <span>{t.selectedCols.length} / {t.columns.length} seçili</span>
+                    <span>{t.selectedCols.length} / {t.columns.length} {L('seçili')}</span>
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => setAllCols(t.key, true)} className="hover:underline" style={{ color: 'var(--accent)' }}>Tümü</button>
-                      <button type="button" onClick={() => setAllCols(t.key, false)} className="hover:underline">Temizle</button>
+                      <button type="button" onClick={() => setAllCols(t.key, true)} className="hover:underline" style={{ color: 'var(--accent)' }}>{L('Tümü')}</button>
+                      <button type="button" onClick={() => setAllCols(t.key, false)} className="hover:underline">{L('Temizle')}</button>
                     </div>
                   </div>
                   <div className="max-h-[170px] overflow-y-auto p-1.5 space-y-0.5">
@@ -418,7 +419,7 @@ export function QueryBuilder({
                     <option value={100}>100</option>
                     <option value={500}>500</option>
                     <option value={1000}>1.000</option>
-                    <option value={0}>Tümü</option>
+                    <option value={0}>{L('Tümü')}</option>
                   </select>
                 </div>
               </div>
@@ -460,7 +461,7 @@ export function QueryBuilder({
                         <input
                           value={w.value}
                           onChange={(e) => setWheres((prev) => prev.map((x) => (x.id === w.id ? { ...x, value: e.target.value } : x)))}
-                          placeholder={w.op === 'IN' ? '1, 2, 3' : w.op.includes('LIKE') ? '%metin%' : 'Değer...'}
+                          placeholder={w.op === 'IN' ? '1, 2, 3' : w.op.includes('LIKE') ? L('%metin%') : L('Değer...')}
                           className="flex-1 px-2.5 py-1 rounded-md border text-[11.5px] font-mono-sql outline-none"
                           style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text)' }}
                         />
@@ -481,7 +482,7 @@ export function QueryBuilder({
                     className="inline-flex items-center gap-1 text-[11.5px] font-medium px-2 py-1 rounded-lg hover:bg-[var(--bg-hover)]"
                     style={{ color: 'var(--accent)' }}
                   >
-                    <Plus size={12.5} /> Koşul Ekle
+                    <Plus size={12.5} /> {L('Koşul Ekle')}
                   </button>
                 </>
               )}
@@ -490,7 +491,7 @@ export function QueryBuilder({
                 <>
                   {joins.length === 0 ? (
                     <div className="text-[11.5px] py-1" style={{ color: 'var(--text-dim)' }}>
-                      Birden fazla tablo seçtiğinizde JOIN otomatik önerilir.
+                      {L('Birden fazla tablo seçtiğinizde JOIN otomatik önerilir.')}
                     </div>
                   ) : (
                     joins.map((j) => {
@@ -552,8 +553,8 @@ export function QueryBuilder({
                         className="px-2 py-1 rounded-md border text-[11.5px] font-semibold outline-none"
                         style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--accent)' }}
                       >
-                        <option value="ASC">ASC (Artan)</option>
-                        <option value="DESC">DESC (Azalan)</option>
+                        <option value="ASC">{L('ASC (Artan)')}</option>
+                        <option value="DESC">{L('DESC (Azalan)')}</option>
                       </select>
                       <button type="button" onClick={() => setOrders((prev) => prev.filter((x) => x.id !== o.id))} className="p-1 rounded hover:bg-[var(--err-soft)]" style={{ color: 'var(--err)' }}>
                         <Trash2 size={12.5} />
@@ -571,7 +572,7 @@ export function QueryBuilder({
                     className="inline-flex items-center gap-1 text-[11.5px] font-medium px-2 py-1 rounded-lg hover:bg-[var(--bg-hover)]"
                     style={{ color: 'var(--accent)' }}
                   >
-                    <Plus size={12.5} /> Sıralama Ekle
+                    <Plus size={12.5} /> {L('Sıralama Ekle')}
                   </button>
                 </>
               )}
@@ -588,7 +589,7 @@ export function QueryBuilder({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium border hover:bg-[var(--bg-hover)] shrink-0"
                 style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
               >
-                <Code2 size={12.5} /> Editöre Aktar <ArrowRight size={11.5} />
+                <Code2 size={12.5} /> {L('Editöre Aktar')} <ArrowRight size={11.5} />
               </button>
               <button
                 type="button"
@@ -596,7 +597,7 @@ export function QueryBuilder({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white shrink-0"
                 style={{ background: 'var(--accent-solid)' }}
               >
-                <Play size={12} fill="currentColor" /> Çalıştır
+                <Play size={12} fill="currentColor" /> {L('Çalıştır')}
               </button>
             </div>
           </div>

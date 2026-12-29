@@ -4,6 +4,7 @@ import { dbQuery } from './dbQuery'
 import { TableRef } from './tableOps'
 import { mssqlType, readTable, Column, Table } from './transfer'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 export interface DesignColumn {
   /** mevcut sütunun adı; yeni sütunda null */
@@ -134,16 +135,16 @@ function columnDefinition(c: DesignColumn, e: DbEngine, inlineKey: boolean): str
 }
 
 function validate(columns: DesignColumn[], e: DbEngine): void {
-  if (!columns.length) throw new Error('En az bir sütun gerekli.')
+  if (!columns.length) throw new Error(L('En az bir sütun gerekli.'))
   const seen = new Set<string>()
   for (const c of columns) {
     const name = c.name.trim()
-    if (!name) throw new Error('Sütun adı boş olamaz.')
-    if (seen.has(name.toLowerCase())) throw new Error(`"${name}" sütunu iki kez var.`)
+    if (!name) throw new Error(L('Sütun adı boş olamaz.'))
+    if (seen.has(name.toLowerCase())) throw new Error(L('"{0}" sütunu iki kez var.', name))
     seen.add(name.toLowerCase())
-    if (!c.type.trim() && e !== 'sqlite') throw new Error(`"${name}" için tip seçilmedi.`)
+    if (!c.type.trim() && e !== 'sqlite') throw new Error(L('"{0}" için tip seçilmedi.', name))
     if (c.auto && e === 'sqlite' && !(c.primary && /^integer$/i.test(c.type.trim()) && columns.filter((x) => x.primary).length === 1))
-      throw new Error("SQLite'ta otomatik artan yalnızca tek INTEGER birincil anahtardır.")
+      throw new Error(L('SQLite\'ta otomatik artan yalnızca tek INTEGER birincil anahtardır.'))
   }
 }
 
@@ -170,7 +171,7 @@ export async function alterSql(t: TableRef, table: Table, columns: DesignColumn[
   const oldKey = before.filter((c) => c.primary).map((c) => c.original as string)
   const newKey = columns.filter((c) => c.primary)
   const keyChanged = oldKey.join('\n') !== newKey.map((c) => c.original ?? `+${c.name}`).join('\n')
-  if (keyChanged && e === 'sqlite') throw new Error("SQLite'ta birincil anahtar sonradan değiştirilemez.")
+  if (keyChanged && e === 'sqlite') throw new Error(L('SQLite\'ta birincil anahtar sonradan değiştirilemez.'))
 
   const constraints = new Map<string, string>()
   if (e === 'mssql') {
@@ -227,7 +228,7 @@ export async function alterSql(t: TableRef, table: Table, columns: DesignColumn[
     const nullChanged = nullable !== old.nullable
     const defaultChanged = next.defaultValue.trim() !== old.defaultValue.trim()
     const changed = typeChanged || nullChanged || defaultChanged
-    if (old.locked && changed) throw new Error(`"${name}" hesaplanan bir sütun; yalnızca adı değiştirilebilir.`)
+    if (old.locked && changed) throw new Error(L('"{0}" hesaplanan bir sütun; yalnızca adı değiştirilebilir.', name))
 
     if (e === 'mysql') {
       if (renamed || changed) {
@@ -236,7 +237,7 @@ export async function alterSql(t: TableRef, table: Table, columns: DesignColumn[
       }
       continue
     }
-    if (changed && e === 'sqlite') throw new Error("SQLite'ta mevcut sütunun tipi, boşluğu ya da varsayılanı değiştirilemez.")
+    if (changed && e === 'sqlite') throw new Error(L('SQLite\'ta mevcut sütunun tipi, boşluğu ya da varsayılanı değiştirilemez.'))
     if (changed && e === 'mssql') {
       const constraint = constraints.get(name)
       if (constraint && (typeChanged || defaultChanged)) changes.push(`ALTER TABLE ${target} DROP CONSTRAINT ${id(constraint)}`)
@@ -282,7 +283,7 @@ export async function applySql(t: TableRef, statements: string[]): Promise<void>
       try {
         await run(t, s)
       } catch (err) {
-        throw new Error(`${i ? `İlk ${i} adım uygulandı. ` : ''}${(err as Error).message}`)
+        throw new Error(`${i ? L('İlk {0} adım uygulandı. ', i) : ''}${(err as Error).message}`)
       }
     }
   }

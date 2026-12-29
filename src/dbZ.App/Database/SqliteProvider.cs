@@ -13,7 +13,7 @@ public sealed class SqliteProvider : IDatabaseProvider
 
     private static async Task<SqliteConnection> OpenAsync(ConnectionProfile p, CancellationToken ct)
     {
-        if (!File.Exists(p.Host)) throw new FileNotFoundException($"SQLite dosyası bulunamadı: {p.Host}");
+        if (!File.Exists(p.Host)) throw new FileNotFoundException(Msg.T($"SQLite dosyası bulunamadı: {p.Host}", $"SQLite file not found: {p.Host}"));
         var conn = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = p.Host,
@@ -225,7 +225,7 @@ public sealed class SqliteProvider : IDatabaseProvider
         {
             await using var lease = await QuerySessions.LeaseAsync(async () => await OpenAsync(profile, ct), ct);
             var conn = (SqliteConnection)lease.Connection;
-            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.");
+            if (lease.Renewed) result.Messages.Add(Msg.T("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.", "Connection renewed: the open transaction and temporary tables were lost."));
             using var reg = Interrupt(conn, ct);
             try
             {
@@ -253,12 +253,12 @@ public sealed class SqliteProvider : IDatabaseProvider
                 string? row = null;
                 try { row = Text(Read(conn, "SELECT r FROM temp._dbz_r")[0][0]); } catch { }
                 if (string.IsNullOrEmpty(row) || row == "0") throw;
-                throw new InvalidOperationException($"Excel satır {row}: {ex.Message}", ex);
+                throw new InvalidOperationException(Msg.T($"Excel satır {row}: {ex.Message}", $"Excel row {row}: {ex.Message}"), ex);
             }
             result.ElapsedMs = sw.ElapsedMilliseconds;
             result.Messages.Add(result.Columns.Count > 0
-                ? $"{result.RowCount:N0} satır döndü ({result.ElapsedMs} ms){(result.Truncated ? " — limit uygulandı" : "")}"
-                : $"Komut başarıyla çalıştırıldı ({result.ElapsedMs} ms){(result.AffectedRows >= 0 ? $" • {result.AffectedRows:N0} satır etkilendi" : "")}");
+                ? Msg.Rows(result.RowCount, result.ElapsedMs, result.Truncated)
+                : Msg.Done(result.ElapsedMs, result.AffectedRows));
             return result;
         }
         catch (Exception ex)
@@ -270,7 +270,7 @@ public sealed class SqliteProvider : IDatabaseProvider
                 Ok = false,
                 Cancelled = cancelled,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Error = cancelled ? "Sorgu iptal edildi." : ex.Message,
+                Error = cancelled ? Msg.T("Sorgu iptal edildi.", "Query cancelled.") : ex.Message,
             };
         }
     }

@@ -6,6 +6,7 @@ import { sortByUse, Item } from './syncObjects'
 import { dumpTableSql } from './tableOps'
 import { listObjects, readModule, Endpoint, ObjectKind } from './transfer'
 import { quoteIdent } from './utils'
+import { L } from '../i18n'
 
 export async function dumpDatabaseSql(
   conn: ConnectionProfile,
@@ -19,7 +20,7 @@ export async function dumpDatabaseSql(
   const tables = objects.filter((o) => o.kind === 'table')
   const statement = (sql: string) => (e === 'mssql' ? `${sql.trim()}\nGO` : `${sql.trim().replace(/;$/, '')};`)
 
-  const out: string[] = [`-- ${database} yedeği`]
+  const out: string[] = [L('-- {0} yedeği', database)]
   const later: string[] = [] // yabancı anahtar ve trigger'lar veriden sonra
   const warnings: string[] = []
 
@@ -41,7 +42,7 @@ export async function dumpDatabaseSql(
   }
 
   for (const [i, table] of tables.entries()) {
-    onProgress(`Tablo ${i + 1} / ${tables.length}: ${table.name}`)
+    onProgress(L('Tablo {0} / {1}: {2}', i + 1, tables.length, table.name))
     out.push(await dumpTableSql({ conn, database, schema: table.schema, name: table.name }, withData, later))
   }
   out.push(...later)
@@ -62,7 +63,7 @@ export async function dumpDatabaseSql(
     // başka bir view'i ya da fonksiyonu kullanan nesne ondan sonra oluşturulur
     for (const item of sortByUse(items)) out.push(statement(item.defs[0]))
   } else {
-    warnings.push("SQLite'ta view'lar yedeğe alınmaz; dosyanın kendisini kopyalamak tam yedektir.")
+    warnings.push(L('SQLite\'ta view\'lar yedeğe alınmaz; dosyanın kendisini kopyalamak tam yedektir.'))
   }
 
   if (e === 'postgres') (await rows(pgExpressionIndexSql)).forEach((r) => out.push(statement(String(r[0]))))

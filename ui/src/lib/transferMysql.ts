@@ -2,6 +2,7 @@
 import type { CellValue, DbEngine } from '../types/db'
 import { quoteIdent, sqlString } from './utils'
 import type { Column, ForeignKey, Key, Table } from './transfer'
+import { L } from '../i18n'
 
 export type Run = (sql: string) => Promise<CellValue[][]>
 
@@ -216,7 +217,7 @@ export async function mysqlModule(run: Run, kind: 'view' | 'procedure' | 'functi
   const keyword = kind.toUpperCase()
   const row = (await run(`SHOW CREATE ${keyword} ${q(schema)}.${q(name)}`))[0]
   const definition = text(row?.[kind === 'view' ? 1 : 2])
-  if (!definition) throw new Error('Tanım okunamadı (yetki yok)')
+  if (!definition) throw new Error(L('Tanım okunamadı (yetki yok)'))
   return stripDefiner(definition, schema)
 }
 

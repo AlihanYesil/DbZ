@@ -13,6 +13,7 @@ import {
 import { ConnectionProfile, ConnectionTestResult, DbEngine } from '../types/db'
 import { CONNECTION_COLORS, ENGINES, parseConnectionString, splitMongoUri } from '../lib/utils'
 import { rpc } from '../lib/rpc'
+import { L } from '../i18n'
 
 interface ConnectionModalProps {
   initial?: ConnectionProfile | null
@@ -73,7 +74,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
   const applyConnectionString = () => {
     const parsed = parseConnectionString(connStr)
     if (!parsed) {
-      setFormError('Bağlantı metni ayrıştırılamadı. postgres://... veya Server=...;Database=...; formatını deneyin.')
+      setFormError(L('Bağlantı metni ayrıştırılamadı. postgres://... veya Server=...;Database=...; formatını deneyin.'))
       return
     }
     setFormError(null)
@@ -205,10 +206,10 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
             </div>
             <div>
               <h2 className="text-[15px] font-semibold">
-                {initial ? 'Bağlantıyı Düzenle' : 'Yeni Veritabanı Bağlantısı'}
+                {initial ? L('Bağlantıyı Düzenle') : L('Yeni Veritabanı Bağlantısı')}
               </h2>
               <p className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-                Şifreler Windows DPAPI ile yerel olarak şifrelenerek saklanır
+                {L('Şifreler Windows DPAPI ile yerel olarak şifrelenerek saklanır')}
               </p>
             </div>
           </div>
@@ -219,7 +220,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
               style={{ color: 'var(--accent)' }}
             >
-              <Sparkles size={13} /> URL Yapıştır
+              <Sparkles size={13} /> {L('URL Yapıştır')}
             </button>
             <button
               type="button"
@@ -240,13 +241,13 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
               style={{ background: 'var(--bg-editor)', borderColor: 'var(--accent-ring)' }}
             >
               <label className="text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>
-                Connection String / URI Yapıştır
+                {L('Connection String / URI Yapıştır')}
               </label>
               <div className="flex gap-2">
                 <input
                   value={connStr}
                   onChange={(e) => setConnStr(e.target.value)}
-                  placeholder="postgres:// veya mysql://user:pass@localhost/db  veya  Server=localhost;Database=app;..."
+                  placeholder={L('postgres:// veya mysql://user:pass@localhost/db  veya  Server=localhost;Database=app;...')}
                   className="flex-1 px-3 py-1.5 rounded-lg text-[12px] font-mono-sql outline-none border"
                   style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
                 />
@@ -256,7 +257,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
                   className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white shrink-0"
                   style={{ background: 'var(--accent-solid)' }}
                 >
-                  Doldur
+                  {L('Doldur')}
                 </button>
               </div>
             </div>
@@ -299,7 +300,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
             <EngineCard
               active={engine === 'sqlite'}
               title="SQLite"
-              subtitle="Yerel dosya"
+              subtitle={L('Yerel dosya')}
               accent="var(--sqlite)"
               soft="var(--sqlite-soft)"
               onClick={() => switchEngine('sqlite')}
@@ -325,21 +326,21 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
           {/* Name & Group */}
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
-              <FieldLabel>Bağlantı Adı</FieldLabel>
+              <FieldLabel>{L('Bağlantı Adı')}</FieldLabel>
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={`Örn: Yerel ${ENGINES[engine].label}`}
+                placeholder={L('Örn: Yerel {0}', ENGINES[engine].label)}
                 className="w-full px-3 py-2 rounded-xl text-[12.5px] outline-none border focus:border-[var(--accent)] transition-colors"
                 style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
               />
             </div>
             <div>
-              <FieldLabel>Grup / Klasör</FieldLabel>
+              <FieldLabel>{L('Grup / Klasör')}</FieldLabel>
               <input
                 value={group}
                 onChange={(e) => setGroup(e.target.value)}
-                placeholder="Örn: Prod, Test"
+                placeholder={L('Örn: Prod, Test')}
                 className="w-full px-3 py-2 rounded-xl text-[12.5px] outline-none border focus:border-[var(--accent)] transition-colors"
                 style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
               />
@@ -348,12 +349,12 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
 
           {engine === 'sqlite' && (
             <div>
-              <FieldLabel>Veritabanı dosyası</FieldLabel>
+              <FieldLabel>{L('Veritabanı dosyası')}</FieldLabel>
               <div className="flex gap-2">
                 <input
                   value={host}
                   onChange={(e) => setHost(e.target.value)}
-                  placeholder="C:\veriler\okul.db"
+                  placeholder={L('C:\\veriler\\okul.db')}
                   className="flex-1 px-3 py-2 rounded-xl text-[12.5px] font-mono-sql outline-none border focus:border-[var(--accent)]"
                   style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
                 />
@@ -363,7 +364,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
                   className="px-3.5 py-2 rounded-xl text-[12.5px] font-medium border hover:bg-[var(--bg-hover)]"
                   style={{ borderColor: 'var(--border-strong)', color: 'var(--text)' }}
                 >
-                  Gözat…
+                  {L('Gözat…')}
                 </button>
               </div>
             </div>
@@ -372,11 +373,11 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
           {/* Host, Port, Database */}
           <div className={engine === 'sqlite' ? 'hidden' : 'grid grid-cols-12 gap-3'}>
             <div className="col-span-6">
-              <FieldLabel>{engine === 'mssql' ? 'Sunucu / Instance' : 'Host'}</FieldLabel>
+              <FieldLabel>{engine === 'mssql' ? L('Sunucu / Instance') : 'Host'}</FieldLabel>
               <input
                 value={host}
                 onChange={(e) => setHost(e.target.value)}
-                placeholder={engine === 'mssql' ? 'localhost veya .\\SQLEXPRESS' : 'localhost'}
+                placeholder={engine === 'mssql' ? L('localhost veya .\\SQLEXPRESS') : 'localhost'}
                 className="w-full px-3 py-2 rounded-xl text-[12.5px] font-mono-sql outline-none border focus:border-[var(--accent)]"
                 style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
               />
@@ -392,9 +393,9 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
               />
             </div>
             <div className="col-span-4">
-              <FieldLabel>{engine === 'redis' ? 'DB numarası' : engine === 'oracle' ? 'Servis adı' : 'Veritabanı'}</FieldLabel>
+              <FieldLabel>{engine === 'redis' ? L('DB numarası') : engine === 'oracle' ? L('Servis adı') : L('Veritabanı')}</FieldLabel>
               <input
-                placeholder={engine === 'mysql' ? '(isteğe bağlı)' : ''}
+                placeholder={engine === 'mysql' ? L('(isteğe bağlı)') : ''}
                 value={database}
                 onChange={(e) => setDatabase(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl text-[12.5px] font-mono-sql outline-none border focus:border-[var(--accent)]"
@@ -415,7 +416,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
                   color: !useWindowsAuth ? 'var(--text)' : 'var(--text-muted)',
                 }}
               >
-                SQL Kimlik Doğrulama
+                {L('SQL Kimlik Doğrulama')}
               </button>
               <button
                 type="button"
@@ -434,7 +435,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
           {engine !== 'sqlite' && !(engine === 'mssql' && useWindowsAuth) && (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <FieldLabel>{engine === 'redis' || engine === 'mongodb' ? 'Kullanıcı (isteğe bağlı)' : 'Kullanıcı Adı'}</FieldLabel>
+                <FieldLabel>{engine === 'redis' || engine === 'mongodb' ? L('Kullanıcı (isteğe bağlı)') : L('Kullanıcı Adı')}</FieldLabel>
                 <input
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -444,14 +445,14 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
               </div>
               <div>
                 <FieldLabel>
-                  Şifre {initial?.hasPassword ? '(Değiştirmek için yazın)' : ''}
+                  {L('Şifre')} {initial?.hasPassword ? L('(Değiştirmek için yazın)') : ''}
                 </FieldLabel>
                 <div className="relative">
                   <input
                     type={showPwd ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={initial?.hasPassword ? '••••••••' : 'Şifre'}
+                    placeholder={initial?.hasPassword ? '••••••••' : L('Şifre')}
                     className="w-full px-3 py-2 pr-9 rounded-xl text-[12.5px] font-mono-sql outline-none border focus:border-[var(--accent)]"
                     style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
                   />
@@ -472,53 +473,53 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
             <div className="space-y-3 rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
               <label className="flex items-center gap-2 text-[12.5px] font-semibold cursor-pointer">
                 <input type="checkbox" checked={useSsh} onChange={(e) => setUseSsh(e.target.checked)} className="accent-sky-500" />
-                SSH tüneli kullan
+                {L('SSH tüneli kullan')}
               </label>
               {useSsh && (
                 <>
                   <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    Yukarıdaki Host ve Port, SSH sunucusundan bakıldığı gibi yazılır (veritabanı aynı makinedeyse localhost).
+                    {L('Yukarıdaki Host ve Port, SSH sunucusundan bakıldığı gibi yazılır (veritabanı aynı makinedeyse localhost).')}
                   </p>
                   <div className="grid grid-cols-12 gap-3">
                     <div className="col-span-6">
-                      <FieldLabel>SSH sunucusu</FieldLabel>
-                      <input aria-label="SSH sunucusu" value={sshHost} onChange={(e) => setSshHost(e.target.value)} className={SSH_INPUT} style={SSH_STYLE} />
+                      <FieldLabel>{L('SSH sunucusu')}</FieldLabel>
+                      <input aria-label={L('SSH sunucusu')} value={sshHost} onChange={(e) => setSshHost(e.target.value)} className={SSH_INPUT} style={SSH_STYLE} />
                     </div>
                     <div className="col-span-2">
-                      <FieldLabel>SSH portu</FieldLabel>
-                      <input aria-label="SSH portu" type="number" value={sshPort} onChange={(e) => setSshPort(Number(e.target.value))} className={SSH_INPUT} style={SSH_STYLE} />
+                      <FieldLabel>{L('SSH portu')}</FieldLabel>
+                      <input aria-label={L('SSH portu')} type="number" value={sshPort} onChange={(e) => setSshPort(Number(e.target.value))} className={SSH_INPUT} style={SSH_STYLE} />
                     </div>
                     <div className="col-span-4">
-                      <FieldLabel>SSH kullanıcısı</FieldLabel>
-                      <input aria-label="SSH kullanıcısı" value={sshUser} onChange={(e) => setSshUser(e.target.value)} className={SSH_INPUT} style={SSH_STYLE} />
+                      <FieldLabel>{L('SSH kullanıcısı')}</FieldLabel>
+                      <input aria-label={L('SSH kullanıcısı')} value={sshUser} onChange={(e) => setSshUser(e.target.value)} className={SSH_INPUT} style={SSH_STYLE} />
                     </div>
                   </div>
                   <div className="flex gap-4 text-[12px]">
                     <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input type="radio" checked={!sshByKey} onChange={() => setSshByKey(false)} /> Parola ile
+                      <input type="radio" checked={!sshByKey} onChange={() => setSshByKey(false)} /> {L('Parola ile')}
                     </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input type="radio" checked={sshByKey} onChange={() => setSshByKey(true)} /> Özel anahtar dosyası ile
+                      <input type="radio" checked={sshByKey} onChange={() => setSshByKey(true)} /> {L('Özel anahtar dosyası ile')}
                     </label>
                   </div>
                   {sshByKey && (
                     <div className="flex gap-2">
-                      <input aria-label="Anahtar dosyası" value={sshKeyPath} onChange={(e) => setSshKeyPath(e.target.value)} placeholder="C:\Users\…\.ssh\id_ed25519" className={SSH_INPUT} style={SSH_STYLE} />
+                      <input aria-label={L('Anahtar dosyası')} value={sshKeyPath} onChange={(e) => setSshKeyPath(e.target.value)} placeholder="C:\Users\…\.ssh\id_ed25519" className={SSH_INPUT} style={SSH_STYLE} />
                       <button type="button" onClick={pickKeyFile} className="px-3.5 py-2 rounded-xl text-[12.5px] font-medium border hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border-strong)' }}>
-                        Gözat…
+                        {L('Gözat…')}
                       </button>
                     </div>
                   )}
                   <div>
                     <FieldLabel>
-                      {sshByKey ? 'Anahtar parolası (yoksa boş)' : 'SSH parolası'} {initial?.hasSshPassword ? '(Değiştirmek için yazın)' : ''}
+                      {sshByKey ? L('Anahtar parolası (yoksa boş)') : L('SSH parolası')} {initial?.hasSshPassword ? L('(Değiştirmek için yazın)') : ''}
                     </FieldLabel>
-                    <input aria-label="SSH parolası" type="password" value={sshPassword} onChange={(e) => setSshPassword(e.target.value)} placeholder={initial?.hasSshPassword ? '••••••••' : ''} className={SSH_INPUT} style={SSH_STYLE} />
+                    <input aria-label={L('SSH parolası')} type="password" value={sshPassword} onChange={(e) => setSshPassword(e.target.value)} placeholder={initial?.hasSshPassword ? '••••••••' : ''} className={SSH_INPUT} style={SSH_STYLE} />
                   </div>
                   {initial?.id && (
                     <label className="flex items-center gap-2 text-[11.5px] cursor-pointer" style={{ color: 'var(--text-muted)' }}>
                       <input type="checkbox" checked={forgetKey} onChange={(e) => setForgetKey(e.target.checked)} />
-                      Kayıtlı sunucu anahtarını unut (sunucu yeniden kurulduysa)
+                      {L('Kayıtlı sunucu anahtarını unut (sunucu yeniden kurulduysa)')}
                     </label>
                   )}
                 </>
@@ -531,7 +532,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
             <div className={engine === 'sqlite' || engine === 'oracle' ? 'hidden' : ''}>
               <FieldLabel>
                 <span className="inline-flex items-center gap-1">
-                  <ShieldCheck size={12} /> Güvenlik / TLS
+                  <ShieldCheck size={12} /> {L('Güvenlik / TLS')}
                 </span>
               </FieldLabel>
               {engine !== 'mssql' && engine !== 'redis' && engine !== 'oracle' ? (
@@ -541,26 +542,26 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
                   className="w-full px-3 py-2 rounded-xl text-[12.5px] outline-none border"
                   style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
                 >
-                  <option value="Disable">Disable (SSL Kapalı)</option>
-                  <option value="Prefer">Prefer (Önerilen)</option>
-                  <option value="Require">Require (Zorunlu)</option>
-                  <option value="VerifyFull">VerifyFull (Tam Doğrulama)</option>
+                  <option value="Disable">{L('Disable (SSL Kapalı)')}</option>
+                  <option value="Prefer">{L('Prefer (Önerilen)')}</option>
+                  <option value="Require">{L('Require (Zorunlu)')}</option>
+                  <option value="VerifyFull">{L('VerifyFull (Tam Doğrulama)')}</option>
                 </select>
               ) : (
                 <div className="flex flex-col gap-2 pt-1">
                   <label className="inline-flex items-center gap-2 text-[12px] cursor-pointer">
                     <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} className="accent-sky-500" />
-                    {engine === 'redis' ? 'TLS kullan' : 'Şifreli Bağlantı (Encrypt)'}
+                    {engine === 'redis' ? L('TLS kullan') : L('Şifreli Bağlantı (Encrypt)')}
                   </label>
                   <label className="inline-flex items-center gap-2 text-[12px] cursor-pointer">
                     <input type="checkbox" checked={trustCert} onChange={(e) => setTrustCert(e.target.checked)} className="accent-sky-500" />
-                    Sunucu Sertifikasına Güven (TrustServerCertificate)
+                    {L('Sunucu Sertifikasına Güven (TrustServerCertificate)')}
                   </label>
                 </div>
               )}
             </div>
             <div>
-              <FieldLabel>Renk Etiketi</FieldLabel>
+              <FieldLabel>{L('Renk Etiketi')}</FieldLabel>
               <div className="flex items-center gap-2 pt-1.5 flex-wrap">
                 {CONNECTION_COLORS.map((c) => (
                   <button
@@ -598,7 +599,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
                 {testResult.ok ? (
                   <>
                     <div className="font-semibold">
-                      Bağlantı başarılı! ({testResult.latencyMs} ms)
+                      {L('Bağlantı başarılı! (')}{testResult.latencyMs} ms)
                     </div>
                     <div className="text-[11px] opacity-85 truncate mt-0.5">
                       {testResult.serverVersion} • {testResult.currentDatabase} ({testResult.currentUser})
@@ -634,7 +635,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
             style={{ borderColor: 'var(--border-strong)', color: 'var(--text)' }}
           >
             {testing ? <Loader2 size={14} className="animate-spin" /> : <PlugZap size={14} />}
-            Bağlantıyı Test Et
+            {L('Bağlantıyı Test Et')}
           </button>
 
           <div className="flex items-center gap-2">
@@ -644,7 +645,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
               className="px-4 py-2 rounded-xl text-[12.5px] font-medium hover:bg-[var(--bg-hover)]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              Vazgeç
+              {L('Vazgeç')}
             </button>
             <button
               type="button"
@@ -654,7 +655,7 @@ export function ConnectionModal({ initial, onClose, onSaved }: ConnectionModalPr
               style={{ background: 'var(--accent-solid)' }}
             >
               {saving && <Loader2 size={14} className="animate-spin" />}
-              {initial ? 'Güncelle' : 'Kaydet'}
+              {initial ? L('Güncelle') : L('Kaydet')}
             </button>
           </div>
         </div>

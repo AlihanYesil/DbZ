@@ -5,6 +5,7 @@ import { describeTable, fullType } from './tableDesign'
 import { TableRef } from './tableOps'
 import { Column, Table } from './transfer'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 const run = (t: TableRef, sql: string) => dbQuery(t.conn.id, t.database, sql, 100000)
 const lit = (s: string, e: DbEngine) => sqlString(s, e, e === 'mssql')
@@ -37,7 +38,7 @@ export async function listGrants(t: TableRef): Promise<Grantee[]> {
   } else if (e === 'postgres') {
     const rows = await run(t, `SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND NOT rolsuper ORDER BY rolname`)
     rows.forEach((r) => add(String(r[0]), String(r[0]), quoteIdent(String(r[0]), e)))
-    add('PUBLIC', 'PUBLIC (herkes)', 'PUBLIC')
+    add('PUBLIC', L('PUBLIC (herkes)'), 'PUBLIC')
     grants = await run(
       t,
       `SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = ${lit(t.schema, e)} AND table_name = ${lit(t.name, e)}
@@ -51,7 +52,7 @@ export async function listGrants(t: TableRef): Promise<Grantee[]> {
       t,
       `SELECT grantee, privilege_type FROM information_schema.table_privileges WHERE table_schema = ${lit(t.schema, e)} AND table_name = ${lit(t.name, e)}`
     )
-  } else throw new Error('Bu veritabanında yetki sistemi yok.')
+  } else throw new Error(L('Bu veritabanında yetki sistemi yok.'))
 
   for (const [grantee, privilege] of grants) {
     const user = users.get(String(grantee))
@@ -129,40 +130,38 @@ export async function dataDictionary(t: TableRef): Promise<string> {
   const title = `${t.schema}.${t.name}`
   const sections = [
     `<h1>${html(title)}</h1><p>${html(t.conn.name)} › ${html(t.database)}</p>${notes.table ? `<p>${html(notes.table)}</p>` : ''}`,
-    `<h2>Sütunlar</h2>${htmlTable(
-      ['#', 'Sütun', 'Tip', 'Boş olabilir', 'Birincil anahtar', 'Otomatik', 'Varsayılan', 'Başvuru', 'Açıklama'],
+    L('<h2>Sütunlar</h2>{0}', htmlTable(
+      ['#', L('Sütun'), L('Tip'), L('Boş olabilir'), L('Birincil anahtar'), L('Otomatik'), L('Varsayılan'), L('Başvuru'), L('Açıklama')],
       table.columns.map((c, i) => [
         i + 1,
         c.name,
         fullType(c, e),
-        c.nullable ? 'Evet' : 'Hayır',
-        primary.has(c.name) ? 'Evet' : '',
-        c.identity ? 'Evet' : '',
+        c.nullable ? L('Evet') : L('Hayır'),
+        primary.has(c.name) ? L('Evet') : '',
+        c.identity ? L('Evet') : '',
         c.defaultValue ?? (c.computed ? `= ${c.computed}` : ''),
         references(c.name),
         notes.columns.get(c.name) ?? '',
       ])
-    )}`,
+    )),
   ]
   if (table.keys.length) {
     sections.push(
-      `<h2>Anahtarlar ve index'ler</h2>${htmlTable(
-        ['Ad', 'Tür', 'Sütunlar'],
-        table.keys.map((k) => [k.name, { primary: 'Birincil anahtar', unique: 'Benzersiz', index: 'Index' }[k.kind], k.columns.map((c) => c.name).join(', ')])
-      )}`
+      L('<h2>Anahtarlar ve index\'ler</h2>{0}', htmlTable(
+        [L('Ad'), L('Tür'), L('Sütunlar')],
+        table.keys.map((k) => [k.name, { primary: L('Birincil anahtar'), unique: L('Benzersiz'), index: 'Index' }[k.kind], k.columns.map((c) => c.name).join(', ')])
+      ))
     )
   }
   if (table.foreignKeys.length) {
     sections.push(
-      `<h2>Foreign key'ler</h2>${htmlTable(
-        ['Ad', 'Sütunlar', 'Hedef', 'Silinince', 'Güncellenince'],
+      L('<h2>Foreign key\'ler</h2>{0}', htmlTable(
+        [L('Ad'), L('Sütunlar'), L('Hedef'), L('Silinince'), L('Güncellenince')],
         table.foreignKeys.map((f) => [f.name, f.columns.join(', '), `${f.refSchema}.${f.refTable}(${f.refColumns.join(', ')})`, f.onDelete, f.onUpdate])
-      )}`
+      ))
     )
   }
-  return `<!doctype html><html lang="tr"><meta charset="utf-8"><title>Veri sözlüğü: ${html(title)}</title>
-<style>body{font:14px system-ui,sans-serif;margin:32px;color:#222}table{border-collapse:collapse;margin-bottom:24px}th,td{border:1px solid #ccc;padding:5px 10px;text-align:left;vertical-align:top}th{background:#f2f2f2}</style>
-<body>${sections.join('\n')}</body></html>`
+  return L('<!doctype html><html lang="tr"><meta charset="utf-8"><title>Veri sözlüğü: {0}</title>\n<style>body{font:14px system-ui,sans-serif;margin:32px;color:#222}table{border-collapse:collapse;margin-bottom:24px}th,td{border:1px solid #ccc;padding:5px 10px;text-align:left;vertical-align:top}th{background:#f2f2f2}</style>\n<body>{1}</body></html>', html(title), sections.join('\n'))
 }
 
 /* ───────────── Veri üretme ───────────── */
@@ -220,7 +219,7 @@ export async function prepareGeneration(t: TableRef): Promise<{ table: Table; co
     const sqliteRowid = e === 'sqlite' && primary?.columns.length === 1 && primary.columns[0].name === c.name && /^integer$/i.test(c.type)
     if (c.computed !== null || c.identity || sqliteRowid || (e === 'mssql' && c.type === 'timestamp')) {
       gen.mode = 'default'
-      gen.note = 'veritabanı üretir'
+      gen.note = L('veritabanı üretir')
     }
     const fk = table.foreignKeys.find((f) => f.columns.length === 1 && f.columns[0] === c.name)
     if (fk && gen.mode === 'random') {
@@ -228,11 +227,11 @@ export async function prepareGeneration(t: TableRef): Promise<{ table: Table; co
       const from = `${quoteIdent(fk.refSchema, e)}.${quoteIdent(fk.refTable, e)}`
       const rows = await run(t, e === 'mssql' ? `SELECT DISTINCT TOP 1000 ${ref} FROM ${from}` : `SELECT DISTINCT ${ref} FROM ${from} LIMIT 1000`)
       gen.choices = rows.map((r) => r[0])
-      gen.note = rows.length ? `${fk.refTable} tablosundan seçilir` : `${fk.refTable} boş; önce oraya veri ekleyin`
+      gen.note = rows.length ? L('{0} tablosundan seçilir', fk.refTable) : L('{0} boş; önce oraya veri ekleyin', fk.refTable)
       if (!rows.length) gen.mode = c.nullable ? 'null' : 'random'
     } else if (gen.mode === 'random' && kindOf(c) === 'other') {
       gen.mode = c.nullable ? 'null' : c.defaultValue !== null ? 'default' : 'fixed'
-      gen.note = 'bu tip için rastgele değer yok'
+      gen.note = L('bu tip için rastgele değer yok')
     }
     if (gen.unique && gen.mode === 'random' && (kindOf(c) === 'int' || kindOf(c) === 'decimal')) {
       const col = quoteIdent(c.name, e)
@@ -299,7 +298,7 @@ function sqlValue(v: CellValue, e: DbEngine): string {
 export async function generateRows(t: TableRef, columns: GenColumn[], count: number, onProgress: (done: number) => void): Promise<void> {
   const e = t.conn.engine
   const used = columns.filter((g) => g.mode !== 'default')
-  if (!used.length) throw new Error('Değer verilecek sütun yok.')
+  if (!used.length) throw new Error(L('Değer verilecek sütun yok.'))
   const empty = used.find((g) => g.mode === 'random' && g.choices && !g.choices.length)
   if (empty) throw new Error(`"${empty.column.name}": ${empty.note}`)
   const head = `INSERT INTO ${qualified(t)} (${used.map((g) => quoteIdent(g.column.name, e)).join(', ')}) VALUES\n`

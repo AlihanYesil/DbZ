@@ -3,6 +3,7 @@ import { QueryResult } from '../types/db'
 import { dbQuery } from './dbQuery'
 import { rpc } from './rpc'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 const lit = (s: string) => sqlString(s, 'mssql', true)
 const ident = (s: string) => quoteIdent(s, 'mssql')
@@ -40,7 +41,7 @@ export async function backupDatabase(connectionId: string, database: string, pat
 export async function restoreDatabase(connectionId: string, path: string, database: string, replace: boolean): Promise<void> {
   const read = async (sql: string) => {
     const res = await rpc<QueryResult>('query.execute', { connectionId, database: 'master', sql, maxRows: 1000, noHistory: true })
-    if (!res.ok) throw new Error(res.error || 'Yedek okunamadı')
+    if (!res.ok) throw new Error(res.error || L('Yedek okunamadı'))
     const names = res.columns.map((c) => c.name)
     return res.rows.map((row) => Object.fromEntries(names.map((n, i) => [n, row[i]])))
   }
@@ -58,7 +59,7 @@ export async function restoreDatabase(connectionId: string, path: string, databa
     `SELECT name, physical_name, type_desc FROM sys.master_files WHERE database_id = DB_ID(${lit(database)})`
   )
   const exists = existing.length > 0
-  if (exists && !replace) throw new Error(`"${database}" adında bir veritabanı zaten var`)
+  if (exists && !replace) throw new Error(L('"{0}" adında bir veritabanı zaten var', database))
 
   const moves = files.map((file, i) => {
     const logical = String(file.LogicalName)

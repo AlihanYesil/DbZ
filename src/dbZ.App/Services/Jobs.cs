@@ -43,9 +43,9 @@ public sealed class JobStore
 
     public async Task<Job> SaveAsync(Job job)
     {
-        if (string.IsNullOrWhiteSpace(job.Name)) throw new ArgumentException("İş adı gerekli.");
-        if (string.IsNullOrWhiteSpace(job.Folder)) throw new ArgumentException("Klasör gerekli.");
-        if (job.Kind == "query" && string.IsNullOrWhiteSpace(job.Sql)) throw new ArgumentException("Sorgu boş.");
+        if (string.IsNullOrWhiteSpace(job.Name)) throw new ArgumentException(Msg.T("İş adı gerekli.", "A job name is required."));
+        if (string.IsNullOrWhiteSpace(job.Folder)) throw new ArgumentException(Msg.T("Klasör gerekli.", "A folder is required."));
+        if (job.Kind == "query" && string.IsNullOrWhiteSpace(job.Sql)) throw new ArgumentException(Msg.T("Sorgu boş.", "The query is empty."));
         if (string.IsNullOrEmpty(job.Id)) job.Id = Guid.NewGuid().ToString("N");
 
         var jobs = List();
@@ -74,13 +74,13 @@ public sealed class JobStore
 
     public static string[] ScheduleArguments(Job job, string exe)
     {
-        if (!TimeOnly.TryParse(job.Time, out var time)) throw new ArgumentException("Saat geçersiz.");
+        if (!TimeOnly.TryParse(job.Time, out var time)) throw new ArgumentException(Msg.T("Saat geçersiz.", "Invalid time."));
         var every = job.Schedule switch
         {
             "hourly" => "HOURLY",
             "daily" => "DAILY",
             "weekly" => "WEEKLY",
-            _ => throw new ArgumentException("Zamanlama geçersiz."),
+            _ => throw new ArgumentException(Msg.T("Zamanlama geçersiz.", "Invalid schedule.")),
         };
         return ["/Create", "/TN", TaskName(job.Id), "/TR", $"\"{exe}\" --job {job.Id}", "/SC", every, "/ST", time.ToString("HH:mm"), "/F"];
     }
@@ -100,7 +100,7 @@ public sealed class JobStore
         var error = await process.StandardError.ReadToEndAsync();
         await output;
         await process.WaitForExitAsync();
-        if (process.ExitCode != 0) throw new InvalidOperationException("Görev Zamanlayıcı: " + error.Trim());
+        if (process.ExitCode != 0) throw new InvalidOperationException(Msg.T("Görev Zamanlayıcı: ", "Task Scheduler: ") + error.Trim());
     }
 
     /// <summary>İşi çalıştırır, sonucu jobs.log'a yazar ve özet döndürür.</summary>
@@ -116,20 +116,20 @@ public sealed class JobStore
 
             if (job.Kind == "backup")
             {
-                if (conn.Engine != "mssql") throw new InvalidOperationException("Yedek işi yalnızca SQL Server'da çalışır.");
+                if (conn.Engine != "mssql") throw new InvalidOperationException(Msg.T("Yedek işi yalnızca SQL Server'da çalışır.", "Backup jobs only work with SQL Server."));
                 // yol sunucudadır
                 var path = job.Folder.TrimEnd('\\', '/') + $"\\{safe}-{stamp}.bak";
                 var sql = $"BACKUP DATABASE [{database.Replace("]", "]]")}] TO DISK = N'{path.Replace("'", "''")}' WITH INIT";
                 var backup = await provider.ExecuteQueryAsync(conn, database, sql, 1, Guid.NewGuid().ToString("N"), cts.Token);
                 if (!backup.Ok) throw new InvalidOperationException(backup.Error);
-                message = $"Yedek alındı: {path}";
+                message = Msg.T($"Yedek alındı: {path}", $"Backup created: {path}");
             }
             else
             {
                 var result = await provider.ExecuteQueryAsync(conn, database, job.Sql, 1_000_000, Guid.NewGuid().ToString("N"), cts.Token);
                 if (!result.Ok) throw new InvalidOperationException(result.Error);
                 if (result.Columns.Count == 0)
-                    message = "Çalıştırıldı (sonuç kümesi yok).";
+                    message = Msg.T("Çalıştırıldı (sonuç kümesi yok).", "Executed (no result set).");
                 else
                 {
                     Directory.CreateDirectory(job.Folder);
@@ -138,7 +138,7 @@ public sealed class JobStore
                     await writer.WriteLineAsync(string.Join(";", result.Columns.Select(c => Csv(c.Name))));
                     foreach (var row in result.Rows)
                         await writer.WriteLineAsync(string.Join(";", row.Select(Csv)));
-                    message = $"{result.Rows.Count} satır yazıldı: {path}";
+                    message = Msg.T($"{result.Rows.Count} satır yazıldı: {path}", $"{result.Rows.Count} rows written: {path}");
                 }
             }
             Log(job, message);

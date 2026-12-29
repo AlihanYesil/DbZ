@@ -1,5 +1,6 @@
 // .sql dosyası açma ve aynı dosyaya geri kaydetme (WebView2'nin dosya pencereleri).
 import { decodeText } from './delimited.ts'
+import { L } from '../i18n'
 
 type Writable = { write: (data: Blob) => Promise<void>; close: () => Promise<void> }
 export type SqlHandle = { name: string; getFile: () => Promise<File>; createWritable: () => Promise<Writable> }
@@ -7,7 +8,7 @@ export type SqlHandle = { name: string; getFile: () => Promise<File>; createWrit
 /** Sekme kimliği → açık dosya. Uygulama kapanınca unutulur; sonraki kayıtta yeniden sorulur. */
 export const sqlHandles = new Map<string, SqlHandle>()
 
-const TYPES = [{ description: 'SQL dosyası', accept: { 'text/plain': ['.sql', '.txt'] } }]
+const TYPES = [{ description: L('SQL dosyası'), accept: { 'text/plain': ['.sql', '.txt'] } }]
 type Pickers = {
   showOpenFilePicker: (o: object) => Promise<SqlHandle[]>
   showSaveFilePicker: (o: object) => Promise<SqlHandle>

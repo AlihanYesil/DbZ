@@ -1,3 +1,4 @@
+import { L } from '../i18n'
 // Redis anahtarlarını ':' ile ağaç yapısına çevirir.
 export interface RedisBlob {
   t: string
@@ -46,11 +47,11 @@ export function treeRows(keys: RedisKey[], open: Set<string>, expandAll = false)
   const walk = (n: Node, depth: number, prefix: string) => {
     for (const [name, child] of [...n.folders].sort((a, b) => a[0].localeCompare(b[0]))) {
       const id = `${prefix}${name}:`
-      rows.push({ id, depth, label: name || '(boş)', count: child.count })
+      rows.push({ id, depth, label: name || L('(boş)'), count: child.count })
       if (expandAll || open.has(id)) walk(child, depth + 1, id)
     }
     for (const k of n.keys.sort((a, b) => a.label.localeCompare(b.label))) {
-      rows.push({ id: blobId(k.item.key), depth, label: k.label || '(boş)', item: k.item })
+      rows.push({ id: blobId(k.item.key), depth, label: k.label || L('(boş)'), item: k.item })
     }
   }
   walk(root, 0, '')

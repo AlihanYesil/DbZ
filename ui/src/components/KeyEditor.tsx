@@ -13,6 +13,7 @@ import {
   KeyTable,
   uniqueConstraintQuery,
 } from '../lib/keyOps'
+import { L } from '../i18n'
 
 interface Props {
   connection: ConnectionProfile
@@ -63,9 +64,9 @@ export function KeyEditor({ connection, database, structure, editable, onChanged
     try {
       const check = uniqueConstraintQuery(target, name)
       const isConstraint = check ? (await dbQuery(connection.id, database, check)).length > 0 : false
-      open({ kind: 'drop', title: `"${name}" indeksi silinsin mi?`, sql: dropIndexSql(target, name, isConstraint) })
+      open({ kind: 'drop', title: L('"{0}" indeksi silinsin mi?', name), sql: dropIndexSql(target, name, isConstraint) })
     } catch (e) {
-      onToast('error', 'İndeks silinemiyor', (e as Error).message)
+      onToast('error', L('İndeks silinemiyor'), (e as Error).message)
     }
   }
 
@@ -81,7 +82,7 @@ export function KeyEditor({ connection, database, structure, editable, onChanged
 
   return (
     <>
-      <Card title="İndeksler" count={structure.indexes.length} onAdd={editable ? () => open({ kind: 'index' }) : undefined} addLabel="İndeks Ekle">
+      <Card title={L('İndeksler')} count={structure.indexes.length} onAdd={editable ? () => open({ kind: 'index' }) : undefined} addLabel={L('İndeks Ekle')}>
         {structure.indexes.map((idx) => (
           <Row
             key={idx.name}
@@ -95,33 +96,33 @@ export function KeyEditor({ connection, database, structure, editable, onChanged
       </Card>
 
       <Card
-        title="Yabancı Anahtarlar"
+        title={L('Yabancı Anahtarlar')}
         count={foreignKeys.length}
         onAdd={editable && fkSupported ? () => open({ kind: 'fk' }) : undefined}
-        addLabel="Yabancı Anahtar Ekle"
-        note={editable && !fkSupported ? 'SQLite, var olan tabloda yabancı anahtar eklemeye / silmeye izin vermez.' : undefined}
+        addLabel={L('Yabancı Anahtar Ekle')}
+        note={editable && !fkSupported ? L('SQLite, var olan tabloda yabancı anahtar eklemeye / silmeye izin vermez.') : undefined}
       >
         {foreignKeys.map((f) => (
           <Row
             key={f.name}
             name={f.name}
             columns={`${f.from} → ${f.toSchema}.${f.toTable} (${f.to})`}
-            detail={[f.onDelete && f.onDelete !== 'NO ACTION' ? `silinince ${f.onDelete}` : '', f.onUpdate && f.onUpdate !== 'NO ACTION' ? `güncellenince ${f.onUpdate}` : ''].filter(Boolean).join(' · ')}
-            onDrop={editable && fkSupported ? () => open({ kind: 'drop', title: `"${f.name}" yabancı anahtarı silinsin mi?`, sql: dropForeignKeySql(target, f.name) }) : undefined}
+            detail={[f.onDelete && f.onDelete !== 'NO ACTION' ? L('silinince {0}', f.onDelete) : '', f.onUpdate && f.onUpdate !== 'NO ACTION' ? L('güncellenince {0}', f.onUpdate) : ''].filter(Boolean).join(' · ')}
+            onDrop={editable && fkSupported ? () => open({ kind: 'drop', title: L('"{0}" yabancı anahtarı silinsin mi?', f.name), sql: dropForeignKeySql(target, f.name) }) : undefined}
           />
         ))}
       </Card>
 
       {dialog?.kind === 'drop' && (
-        <Shell title={dialog.title} busy={busy} error={error} onClose={() => setDialog(null)} okLabel="Evet, sil" danger onOk={() => apply(dialog.sql, 'Silindi')}>
+        <Shell title={dialog.title} busy={busy} error={error} onClose={() => setDialog(null)} okLabel={L('Evet, sil')} danger onOk={() => apply(dialog.sql, L('Silindi'))}>
           <Sql text={dialog.sql} />
         </Shell>
       )}
       {dialog?.kind === 'index' && (
-        <IndexDialog target={target} structure={structure} busy={busy} error={error} onClose={() => setDialog(null)} onApply={(sql) => apply(sql, 'İndeks eklendi')} />
+        <IndexDialog target={target} structure={structure} busy={busy} error={error} onClose={() => setDialog(null)} onApply={(sql) => apply(sql, L('İndeks eklendi'))} />
       )}
       {dialog?.kind === 'fk' && (
-        <ForeignKeyDialog connection={connection} database={database} target={target} structure={structure} busy={busy} error={error} onClose={() => setDialog(null)} onApply={(sql) => apply(sql, 'Yabancı anahtar eklendi')} />
+        <ForeignKeyDialog connection={connection} database={database} target={target} structure={structure} busy={busy} error={error} onClose={() => setDialog(null)} onApply={(sql) => apply(sql, L('Yabancı anahtar eklendi'))} />
       )}
     </>
   )
@@ -146,12 +147,12 @@ function IndexDialog({ target, structure, busy, error, onClose, onApply }: Dialo
   const sql = columns.length ? createIndexSql(target, finalName, columns, unique) : ''
 
   return (
-    <Shell title="İndeks Ekle" busy={busy} error={error} onClose={onClose} okLabel="Ekle" disabled={!sql} onOk={() => onApply(sql)}>
-      <input aria-label="İndeks adı" placeholder={columns.length ? finalName : 'İndeks adı (boş: otomatik)'} value={name} onChange={(e) => setName(e.target.value)} className={INPUT} style={INPUT_STYLE} />
+    <Shell title={L('İndeks Ekle')} busy={busy} error={error} onClose={onClose} okLabel={L('Ekle')} disabled={!sql} onOk={() => onApply(sql)}>
+      <input aria-label={L('İndeks adı')} placeholder={columns.length ? finalName : L('İndeks adı (boş: otomatik)')} value={name} onChange={(e) => setName(e.target.value)} className={INPUT} style={INPUT_STYLE} />
       <label className="flex items-center gap-2 cursor-pointer">
-        <input type="checkbox" checked={unique} onChange={(e) => setUnique(e.target.checked)} /> Benzersiz (UNIQUE)
+        <input type="checkbox" checked={unique} onChange={(e) => setUnique(e.target.checked)} /> {L('Benzersiz (UNIQUE)')}
       </label>
-      <Picker label="Sütunlar (işaretleme sırası indeks sırasıdır)" options={structure.columns.map((c) => c.name)} value={columns} onChange={setColumns} />
+      <Picker label={L('Sütunlar (işaretleme sırası indeks sırasıdır)')} options={structure.columns.map((c) => c.name)} value={columns} onChange={setColumns} />
       {sql && <Sql text={sql} />}
     </Shell>
   )
@@ -209,23 +210,23 @@ function ForeignKeyDialog({ connection, database, target, structure, busy, error
   const actions = fkActions(connection.engine)
 
   return (
-    <Shell title="Yabancı Anahtar Ekle" busy={busy} error={error || loadError} onClose={onClose} okLabel="Ekle" disabled={!sql} onOk={() => onApply(sql)}>
-      <input aria-label="Anahtar adı" placeholder={columns.length ? finalName : 'Ad (boş: otomatik)'} value={name} onChange={(e) => setName(e.target.value)} className={INPUT} style={INPUT_STYLE} />
-      <Picker label="Bu tablonun sütunları" options={structure.columns.map((c) => c.name)} value={columns} onChange={setColumns} />
-      <select aria-label="Bağlanılan tablo" value={ref} onChange={(e) => setRef(e.target.value)} className={INPUT} style={INPUT_STYLE}>
-        <option value="">Bağlanılan tablo…</option>
+    <Shell title={L('Yabancı Anahtar Ekle')} busy={busy} error={error || loadError} onClose={onClose} okLabel={L('Ekle')} disabled={!sql} onOk={() => onApply(sql)}>
+      <input aria-label={L('Anahtar adı')} placeholder={columns.length ? finalName : L('Ad (boş: otomatik)')} value={name} onChange={(e) => setName(e.target.value)} className={INPUT} style={INPUT_STYLE} />
+      <Picker label={L('Bu tablonun sütunları')} options={structure.columns.map((c) => c.name)} value={columns} onChange={setColumns} />
+      <select aria-label={L('Bağlanılan tablo')} value={ref} onChange={(e) => setRef(e.target.value)} className={INPUT} style={INPUT_STYLE}>
+        <option value="">{L('Bağlanılan tablo…')}</option>
         {tables.map((t, i) => <option key={`${t.schema}.${t.name}`} value={i}>{t.schema}.{t.name}</option>)}
       </select>
-      {refStructure && <Picker label="Bağlanılan sütunlar (aynı sırayla)" options={refStructure.columns.map((c) => c.name)} value={refColumns} onChange={setRefColumns} />}
+      {refStructure && <Picker label={L('Bağlanılan sütunlar (aynı sırayla)')} options={refStructure.columns.map((c) => c.name)} value={refColumns} onChange={setRefColumns} />}
       <div className="grid grid-cols-2 gap-2">
-        <label>Silinince
+        <label>{L('Silinince')}
           <select value={onDelete} onChange={(e) => setOnDelete(e.target.value)} className={INPUT} style={INPUT_STYLE}>{actions.map((a) => <option key={a}>{a}</option>)}</select>
         </label>
-        <label>Güncellenince
+        <label>{L('Güncellenince')}
           <select value={onUpdate} onChange={(e) => setOnUpdate(e.target.value)} className={INPUT} style={INPUT_STYLE}>{actions.map((a) => <option key={a}>{a}</option>)}</select>
         </label>
       </div>
-      {refTable && columns.length !== refColumns.length && <div style={{ color: 'var(--warn)' }}>İki tarafta aynı sayıda sütun seçin.</div>}
+      {refTable && columns.length !== refColumns.length && <div style={{ color: 'var(--warn)' }}>{L('İki tarafta aynı sayıda sütun seçin.')}</div>}
       {sql && <Sql text={sql} />}
     </Shell>
   )
@@ -263,14 +264,14 @@ function Shell(props: { title: string; busy: boolean; error: string; okLabel: st
       <div role="dialog" aria-label={props.title} className="w-full max-w-[520px] max-h-full flex flex-col rounded-2xl animate-pop overflow-hidden text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <span className="text-[14px] font-semibold">{props.title}</span>
-          <button type="button" onClick={props.onClose} disabled={props.busy} title="Kapat" className="p-1 rounded-lg hover:bg-[var(--bg-hover)]"><X size={15} /></button>
+          <button type="button" onClick={props.onClose} disabled={props.busy} title={L('Kapat')} className="p-1 rounded-lg hover:bg-[var(--bg-hover)]"><X size={15} /></button>
         </div>
         <div className="p-4 space-y-3 overflow-auto">
           {props.children}
           {props.error && <div className="rounded-lg p-2" style={{ background: 'var(--err-soft)', color: 'var(--err)' }}>{props.error}</div>}
         </div>
         <div className="flex justify-end gap-2 px-4 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
-          <button type="button" onClick={props.onClose} disabled={props.busy} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">Vazgeç</button>
+          <button type="button" onClick={props.onClose} disabled={props.busy} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">{L('Vazgeç')}</button>
           <button type="button" onClick={props.onOk} disabled={props.busy || props.disabled} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white disabled:opacity-40" style={{ background: props.danger ? 'var(--err)' : 'var(--accent)' }}>
             {props.busy && <Loader2 size={13} className="animate-spin" />} {props.okLabel}
           </button>
@@ -305,7 +306,7 @@ function Row({ name, columns, detail, onDrop }: { name: string; columns: string;
       <span className="font-mono-sql truncate" style={{ color: '#c4b5fd' }} title={columns}>{columns}</span>
       <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }} title={detail}>{detail}</span>
       {onDrop ? (
-        <button type="button" onClick={onDrop} title={`Sil: ${name}`} className="p-1 rounded-lg hover:bg-[var(--err-soft)]" style={{ color: 'var(--err)' }}><Trash2 size={13} /></button>
+        <button type="button" onClick={onDrop} title={L('Sil: {0}', name)} className="p-1 rounded-lg hover:bg-[var(--err-soft)]" style={{ color: 'var(--err)' }}><Trash2 size={13} /></button>
       ) : <span />}
     </div>
   )

@@ -99,7 +99,7 @@ public static class ReaderHelper
                 if (reader is MySqlConnector.MySqlDataReader my && type.StartsWith("decimal")) return my.GetMySqlDecimal(i).ToString();
                 return reader.GetProviderSpecificValue(i).ToString() ?? "";
             }
-            catch { return "(okunamadı: " + first.Message.Split('\n')[0] + ")"; }
+            catch { return Msg.T("(okunamadı: ", "(unreadable: ") + first.Message.Split('\n')[0] + ")"; }
         }
     }
 

@@ -2,6 +2,7 @@
 import React, { useState } from 'react'
 import { Play, X } from 'lucide-react'
 import { QueryParam } from '../lib/params'
+import { L } from '../i18n'
 
 const FIELD = 'px-2 py-1 rounded-lg outline-none border focus:border-[var(--accent)] disabled:opacity-40'
 const STYLE = { background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }
@@ -29,8 +30,8 @@ export function ParamsDialog({ names, initial, onRun, onClose }: {
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
-          <h3 className="text-[14px] font-semibold">Sorgu parametreleri</h3>
-          <button type="button" onClick={onClose} title="Kapat" className="p-1 rounded-lg hover:bg-[var(--bg-hover)]">
+          <h3 className="text-[14px] font-semibold">{L('Sorgu parametreleri')}</h3>
+          <button type="button" onClick={onClose} title={L('Kapat')} className="p-1 rounded-lg hover:bg-[var(--bg-hover)]">
             <X size={15} />
           </button>
         </div>
@@ -47,20 +48,20 @@ export function ParamsDialog({ names, initial, onRun, onClose }: {
                 value={values[name].value}
                 onChange={(e) => set(name, { value: e.target.value })}
               />
-              <select aria-label={`${name} türü`} className={FIELD} style={STYLE} value={values[name].kind} onChange={(e) => set(name, { kind: e.target.value as QueryParam['kind'] })}>
-                <option value="auto">Otomatik</option>
-                <option value="text">Metin</option>
-                <option value="raw">SQL ifadesi</option>
+              <select aria-label={L('{0} türü', name)} className={FIELD} style={STYLE} value={values[name].kind} onChange={(e) => set(name, { kind: e.target.value as QueryParam['kind'] })}>
+                <option value="auto">{L('Otomatik')}</option>
+                <option value="text">{L('Metin')}</option>
+                <option value="raw">{L('SQL ifadesi')}</option>
                 <option value="null">NULL</option>
               </select>
             </div>
           ))}
-          <div style={{ color: 'var(--text-dim)' }}>Otomatik: sayılar olduğu gibi, diğer değerler tırnak içinde yazılır.</div>
+          <div style={{ color: 'var(--text-dim)' }}>{L('Otomatik: sayılar olduğu gibi, diğer değerler tırnak içinde yazılır.')}</div>
         </div>
         <div className="flex items-center justify-end gap-2 px-4 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">Vazgeç</button>
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">{L('Vazgeç')}</button>
           <button type="submit" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white" style={{ background: 'var(--accent-solid)' }}>
-            <Play size={13} /> Çalıştır
+            <Play size={13} /> {L('Çalıştır')}
           </button>
         </div>
       </form>

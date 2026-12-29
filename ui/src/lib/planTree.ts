@@ -1,5 +1,6 @@
 // Sunucunun plan çıktısını ağaca çevirir (PostgreSQL JSON, MySQL JSON, SQL Server SHOWPLAN, SQLite).
 import { CellValue, DbEngine } from '../types/db'
+import { L } from '../i18n'
 
 export interface PlanNode {
   title: string
@@ -31,24 +32,24 @@ function postgres(p: Json): PlanNode {
 }
 
 const MYSQL_STEPS: Record<string, string> = {
-  query_block: 'Sorgu',
-  ordering_operation: 'Sıralama',
-  grouping_operation: 'Gruplama',
-  duplicates_removal: 'Tekrarları ayıkla',
+  query_block: L('Sorgu'),
+  ordering_operation: L('Sıralama'),
+  grouping_operation: L('Gruplama'),
+  duplicates_removal: L('Tekrarları ayıkla'),
   nested_loop: 'Nested Loop',
   union_result: 'UNION',
-  buffer_result: 'Ara bellek',
+  buffer_result: L('Ara bellek'),
 }
 
 function mysqlTable(t: Json): PlanNode {
   const access = String(t.access_type ?? '')
   const info = (t.cost_info ?? {}) as Json
   const details = [
-    t.key ? `İndeks: ${t.key}` : '',
-    t.possible_keys && !t.key ? `Kullanılabilir indeksler: ${([] as unknown[]).concat(t.possible_keys).join(', ')}` : '',
-    t.attached_condition ? `Koşul: ${t.attached_condition}` : '',
+    t.key ? L('İndeks: {0}', t.key) : '',
+    t.possible_keys && !t.key ? L('Kullanılabilir indeksler: {0}', ([] as unknown[]).concat(t.possible_keys).join(', ')) : '',
+    t.attached_condition ? L('Koşul: {0}', t.attached_condition) : '',
   ].filter(Boolean)
-  return node(`${access || 'okuma'} · ${t.table_name ?? '?'}`, {
+  return node(`${access || L('okuma')} · ${t.table_name ?? '?'}`, {
     details,
     rows: num(t.rows_examined_per_scan ?? t.rows),
     cost: num(info.prefix_cost),

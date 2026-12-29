@@ -5,6 +5,7 @@ import { X } from 'lucide-react'
 import { CellValue, ColumnInfo } from '../types/db'
 import { LookupItem } from '../lib/lookup'
 import { FindOptions } from '../lib/findReplace'
+import { L } from '../i18n'
 
 export type Lookup = (column: ColumnInfo, search: string) => Promise<LookupItem[]>
 
@@ -15,8 +16,8 @@ export function DatePick({ draft, onPick, onDone }: { draft: string; onPick: (va
   return (
     <input
       type="date"
-      aria-label="Takvimden seç"
-      title="Takvimden seç"
+      aria-label={L('Takvimden seç')}
+      title={L('Takvimden seç')}
       className="shrink-0 h-[21px] w-[22px] rounded cursor-pointer outline-none"
       style={{ background: 'var(--bg-hover)', color: 'transparent', colorScheme: 'dark light' }}
       value={/^\d{4}-\d{2}-\d{2}/.test(draft) ? draft.slice(0, 10) : ''}
@@ -88,11 +89,11 @@ export function LookupList({
     >
       <div className="px-2 py-1 text-[10.5px] font-sans" style={{ color: 'var(--text-dim)' }}>
         {column.foreignTable}.{column.foreignColumn}
-        {state && state.items.length >= 200 ? ' · ilk 200 kayıt, aramak için yazın' : ''}
+        {state && state.items.length >= 200 ? L(' · ilk 200 kayıt, aramak için yazın') : ''}
       </div>
-      {!state && <div className="px-2 py-1">Yükleniyor…</div>}
+      {!state && <div className="px-2 py-1">{L('Yükleniyor…')}</div>}
       {state?.error && <div className="px-2 py-1" style={{ color: 'var(--err)' }}>{state.error}</div>}
-      {state && !state.error && !state.items.length && <div className="px-2 py-1">Kayıt yok</div>}
+      {state && !state.error && !state.items.length && <div className="px-2 py-1">{L('Kayıt yok')}</div>}
       {state?.items.map((item, i) => (
         <button
           key={i}
@@ -155,46 +156,46 @@ export function FindBar({
       <div className="flex items-center gap-1">
         <input
           autoFocus
-          aria-label="Bul"
-          placeholder="Bul"
+          aria-label={L('Bul')}
+          placeholder={L('Bul')}
           className={field}
           style={style}
           value={state.find}
           onChange={(e) => onChange({ ...state, find: e.target.value })}
           onKeyDown={(e) => e.key === 'Enter' && onNext(e.shiftKey)}
         />
-        <button type="button" className={button} disabled={!count} onClick={() => onNext(false)}>Sonraki</button>
-        <span className="w-[76px] text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>{state.find ? `${count} hücre` : ''}</span>
-        <button type="button" title="Kapat (Esc)" className="p-1 rounded-md hover:bg-[var(--bg-hover)]" onClick={onClose}>
+        <button type="button" className={button} disabled={!count} onClick={() => onNext(false)}>{L('Sonraki')}</button>
+        <span className="w-[76px] text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>{state.find ? L('{0} hücre', count) : ''}</span>
+        <button type="button" title={L('Kapat (Esc)')} className="p-1 rounded-md hover:bg-[var(--bg-hover)]" onClick={onClose}>
           <X size={13} />
         </button>
       </div>
       {editable && (
         <div className="flex items-center gap-1">
           <input
-            aria-label="Yeni değer"
-            placeholder="Şununla değiştir"
+            aria-label={L('Yeni değer')}
+            placeholder={L('Şununla değiştir')}
             className={field}
             style={style}
             value={state.by}
             onChange={(e) => onChange({ ...state, by: e.target.value })}
           />
-          <button type="button" className={button} disabled={!count} onClick={onReplace}>Değiştir</button>
-          <button type="button" className={button} disabled={!count} onClick={onReplaceAll}>Tümünü değiştir</button>
+          <button type="button" className={button} disabled={!count} onClick={onReplace}>{L('Değiştir')}</button>
+          <button type="button" className={button} disabled={!count} onClick={onReplaceAll}>{L('Tümünü değiştir')}</button>
         </div>
       )}
       <div className="flex items-center gap-3" style={{ color: 'var(--text-muted)' }}>
-        <select aria-label="Aranacak sütun" className="h-[24px] max-w-[130px] rounded-md" style={style} value={state.column} onChange={(e) => onChange({ ...state, column: e.target.value })}>
-          <option value="">Tüm sütunlar</option>
+        <select aria-label={L('Aranacak sütun')} className="h-[24px] max-w-[130px] rounded-md" style={style} value={state.column} onChange={(e) => onChange({ ...state, column: e.target.value })}>
+          <option value="">{L('Tüm sütunlar')}</option>
           {columns.map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
         </select>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={state.matchCase} onChange={(e) => onChange({ ...state, matchCase: e.target.checked })} />Büyük/küçük harf</label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={state.wholeCell} onChange={(e) => onChange({ ...state, wholeCell: e.target.checked })} />Tüm hücre</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={state.matchCase} onChange={(e) => onChange({ ...state, matchCase: e.target.checked })} />{L('Büyük/küçük harf')}</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={state.wholeCell} onChange={(e) => onChange({ ...state, wholeCell: e.target.checked })} />{L('Tüm hücre')}</label>
       </div>
       <div className="text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
-        Yalnızca yüklenen satırlarda arar{editable ? '; değişiklikler kaydedilene kadar bekler' : ''}.
+        {L('Yalnızca yüklenen satırlarda arar')}{editable ? L('; değişiklikler kaydedilene kadar bekler') : ''}.
       </div>
     </div>
   )

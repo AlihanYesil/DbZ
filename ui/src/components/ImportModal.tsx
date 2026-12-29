@@ -20,6 +20,7 @@ import {
   inferType,
   runImport,
 } from '../lib/importData'
+import { L, locale } from '../i18n'
 
 export interface ImportPreset {
   connectionId: string
@@ -45,7 +46,7 @@ interface Job {
   mapping: MapRow[]
 }
 
-const STEPS = ['Dosya', 'Seçenekler', 'Hedef', 'Alan eşleştirme', 'Mod', 'Aktar']
+const STEPS = [L('Dosya'), L('Seçenekler'), L('Hedef'), L('Alan eşleştirme'), L('Mod'), L('Aktar')]
 const fieldStyle = { background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }
 const fieldClass = 'w-full px-2 py-1 rounded-lg border text-[12px] outline-none focus:border-[var(--accent)] disabled:opacity-50'
 const bare = (s: string) => s.toLocaleLowerCase('tr').replace(/[\s_]/g, '')
@@ -137,7 +138,7 @@ export function ImportModal({
               ? [readXml(decodeText(data), base)]
               : await readXlsxAsync(data)
       ).filter((s) => s.rows.length > 0)
-      if (list.length === 0) throw new Error('Dosyada veri yok.')
+      if (list.length === 0) throw new Error(L('Dosyada veri yok.'))
       setFileName(file.name)
       setSheets(list)
       setJobs(
@@ -159,7 +160,7 @@ export function ImportModal({
     if (id)
       void guard(async () => {
         const res = await rpc<ConnectionTestResult>('connections.connect', { connectionId: id })
-        if (!res.ok) throw new Error(res.error || 'Bağlantı kurulamadı')
+        if (!res.ok) throw new Error(res.error || L('Bağlantı kurulamadı'))
         setDatabases(await rpc<DatabaseInfo[]>('schema.databases', { connectionId: id }))
         if (preset?.connectionId === id) setDatabase(preset.database)
       })
@@ -211,7 +212,7 @@ export function ImportModal({
       const { fields, cells } = sliced(j.sheet)
       let mapping: MapRow[]
       if (j.isNew) {
-        if (!j.table.trim()) throw new Error('Yeni tablo için ad yazın.')
+        if (!j.table.trim()) throw new Error(L('Yeni tablo için ad yazın.'))
         mapping = fields.map((f, i) => ({
           source: i,
           target: f,
@@ -246,9 +247,9 @@ export function ImportModal({
   const prepare = (j: Job) => {
     const needsKey = MODES.find((m) => m.id === mode)!.needsKey
     const used = j.mapping.filter((m) => m.source >= 0 && (mode !== 'delete' || m.key))
-    if (used.length === 0) throw new Error(`${j.table}: hiçbir sütun eşleştirilmedi.`)
-    if (needsKey && !used.some((m) => m.key)) throw new Error(`${j.table}: bu mod için eşleştirilmiş en az bir anahtar sütun seçin.`)
-    if (needsKey && j.mapping.some((m) => m.key && m.source < 0)) throw new Error(`${j.table}: anahtar sütunların tümü eşleştirilmeli.`)
+    if (used.length === 0) throw new Error(L('{0}: hiçbir sütun eşleştirilmedi.', j.table))
+    if (needsKey && !used.some((m) => m.key)) throw new Error(L('{0}: bu mod için eşleştirilmiş en az bir anahtar sütun seçin.', j.table))
+    if (needsKey && j.mapping.some((m) => m.key && m.source < 0)) throw new Error(L('{0}: anahtar sütunların tümü eşleştirilmeli.', j.table))
 
     const columns: TargetColumn[] = used.map((m) => ({ name: m.target, dataType: m.dataType, key: m.key, identity: m.identity }))
     const rows: ImportRow[] = []
@@ -258,11 +259,11 @@ export function ImportModal({
       const values = used.map((m) => {
         try {
           const v = convert(source.values[m.source], m.dataType, { ...format, sqlite: engine === 'sqlite' })
-          if (v === null && needsKey && m.key) throw new Error('anahtar boş olamaz')
+          if (v === null && needsKey && m.key) throw new Error(L('anahtar boş olamaz'))
           return v
         } catch (e) {
           ok = false
-          problems.push(`Excel satır ${source.row}, ${m.target} (${m.dataType}): ${(e as Error).message}`)
+          problems.push(L('Excel satır {0}, {1} ({2}): {3}', source.row, m.target, m.dataType, (e as Error).message))
           return null
         }
       })
@@ -282,17 +283,17 @@ export function ImportModal({
       const plans = chosen.map(prepare)
       const bad = plans.flatMap((p) => p.problems.map((m) => (plans.length > 1 ? `${p.job.sheet} — ${m}` : m)))
       bad.slice(0, 50).forEach((m) => addLog('error', m))
-      if (bad.length > 50) addLog('error', `… ve ${bad.length - 50} hata daha`)
+      if (bad.length > 50) addLog('error', L('… ve {0} hata daha', bad.length - 50))
       if (bad.length && !continueOnError) {
-        addLog('warn', 'Hiçbir şey yazılmadı. Hataları düzeltin ya da "Hata olursa devam et" seçeneğini açın.')
+        addLog('warn', L('Hiçbir şey yazılmadı. Hataları düzeltin ya da "Hata olursa devam et" seçeneğini açın.'))
         return
       }
       for (const { job: j, target, rows } of plans) {
         if (cancelRef.current) break
         const started = Date.now()
-        addLog('info', `${j.sheet} → ${target.schema}.${target.table}: ${rows.length} satır`)
+        addLog('info', L('{0} → {1}.{2}: {3} satır', j.sheet, target.schema, target.table, rows.length))
         if (rows.length === 0) {
-          addLog('warn', 'Aktarılacak satır yok; atlandı.')
+          addLog('warn', L('Aktarılacak satır yok; atlandı.'))
           continue
         }
         const counts = await runImport(
@@ -316,7 +317,7 @@ export function ImportModal({
         )
         addLog(
           counts.failed ? 'warn' : 'ok',
-          `Eklenen ${counts.inserted}, güncellenen ${counts.updated}, silinen ${counts.deleted}, hatalı ${counts.failed} (${((Date.now() - started) / 1000).toFixed(1)} sn)`
+          L('Eklenen {0}, güncellenen {1}, silinen {2}, hatalı {3} ({4} sn)', counts.inserted, counts.updated, counts.deleted, counts.failed, ((Date.now() - started) / 1000).toFixed(1))
         )
         // Yeni tablo oluşturulduysa tekrar çalıştırmada yeniden oluşturulmasın
         if (j.isNew) patch(j.sheet, { isNew: false })
@@ -325,7 +326,7 @@ export function ImportModal({
       addLog('info', 'Bitti.')
     } catch (e) {
       addLog('error', (e as Error).message)
-      addLog('warn', continueOnError ? 'Aktarım durdu.' : 'Hiçbir değişiklik yazılmadı.')
+      addLog('warn', continueOnError ? L('Aktarım durdu.') : L('Hiçbir değişiklik yazılmadı.'))
     } finally {
       setRunning(false)
       setFinished(true)
@@ -372,7 +373,7 @@ export function ImportModal({
     const { fields, rows } = sliced(job.sheet)
     return (
       <div className="space-y-1">
-        <div style={{ color: 'var(--text-muted)' }}>{rows.length.toLocaleString('tr-TR')} veri satırı</div>
+        <div style={{ color: 'var(--text-muted)' }}>{rows.length.toLocaleString(locale)} {L('veri satırı')}</div>
         <div className="overflow-auto rounded-xl border max-h-[200px]" style={{ borderColor: 'var(--border)' }}>
           <table className="text-[11.5px] font-mono-sql whitespace-nowrap">
             <thead>
@@ -411,9 +412,9 @@ export function ImportModal({
       <div className="w-full max-w-[760px] h-[600px] max-h-full flex flex-col rounded-2xl animate-pop overflow-hidden text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
         <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <span className="inline-flex items-center gap-2 text-[14px] font-semibold">
-            <FileSpreadsheet size={16} style={{ color: 'var(--ok)' }} /> İçe Aktar (Excel / CSV / JSON / XML)
+            <FileSpreadsheet size={16} style={{ color: 'var(--ok)' }} /> {L('İçe Aktar (Excel / CSV / JSON / XML)')}
           </span>
-          <button type="button" onClick={onClose} disabled={running} title={running ? 'Önce aktarımın bitmesini bekleyin' : 'Kapat'} className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35">
+          <button type="button" onClick={onClose} disabled={running} title={running ? L('Önce aktarımın bitmesini bekleyin') : L('Kapat')} className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35">
             <X size={15} />
           </button>
         </div>
@@ -431,28 +432,28 @@ export function ImportModal({
             <>
               {busy && (
                 <div className="flex items-center gap-2" style={{ color: 'var(--text-muted)' }}>
-                  <Loader2 size={13} className="animate-spin" /> Dosya okunuyor…
+                  <Loader2 size={13} className="animate-spin" /> {L('Dosya okunuyor…')}
                 </div>
               )}
               <input type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt,.json,.xml" onChange={(e) => pickFile(e.target.files?.[0])} className={fieldClass} style={fieldStyle} />
               {textFile && (
                 <label className="block">
-                  <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>Alan ayracı</span>
-                  <select aria-label="Alan ayracı" value={delimiter} onChange={(e) => pickFile(textFile, e.target.value as Delimiter | '')} className={fieldClass} style={fieldStyle}>
-                    <option value="">Otomatik algıla</option>
-                    <option value=";">Noktalı virgül (;)</option>
-                    <option value=",">Virgül (,)</option>
-                    <option value={'\t'}>Sekme</option>
-                    <option value="|">Dikey çizgi (|)</option>
+                  <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>{L('Alan ayracı')}</span>
+                  <select aria-label={L('Alan ayracı')} value={delimiter} onChange={(e) => pickFile(textFile, e.target.value as Delimiter | '')} className={fieldClass} style={fieldStyle}>
+                    <option value="">{L('Otomatik algıla')}</option>
+                    <option value=";">{L('Noktalı virgül (;)')}</option>
+                    <option value=",">{L('Virgül (,)')}</option>
+                    <option value={'\t'}>{L('Sekme')}</option>
+                    <option value="|">{L('Dikey çizgi (|)')}</option>
                   </select>
                 </label>
               )}
-              {fileName && <div style={{ color: 'var(--text-muted)' }}>{fileName} — aktarılacak sayfalar:</div>}
+              {fileName && <div style={{ color: 'var(--text-muted)' }}>{fileName} {L('— aktarılacak sayfalar:')}</div>}
               {jobs.map((j) => (
                 <label key={j.sheet} className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={j.include} onChange={(e) => patch(j.sheet, { include: e.target.checked })} />
                   {j.sheet}
-                  <span style={{ color: 'var(--text-dim)' }}>({sheetOf(j.sheet).rows.length} satır)</span>
+                  <span style={{ color: 'var(--text-dim)' }}>({sheetOf(j.sheet).rows.length} {L('satır)')}</span>
                 </label>
               ))}
             </>
@@ -461,22 +462,22 @@ export function ImportModal({
           {step === 1 && (
             <>
               <div className="grid grid-cols-3 gap-2">
-                {numberInput('Alan adı satırı (0: yok)', range.fieldRow, (v) => setRange({ ...range, fieldRow: v }))}
-                {numberInput('İlk veri satırı', range.firstRow, (v) => setRange({ ...range, firstRow: v }))}
-                {numberInput('Son veri satırı (0: sona kadar)', range.lastRow, (v) => setRange({ ...range, lastRow: v }))}
+                {numberInput(L('Alan adı satırı (0: yok)'), range.fieldRow, (v) => setRange({ ...range, fieldRow: v }))}
+                {numberInput(L('İlk veri satırı'), range.firstRow, (v) => setRange({ ...range, firstRow: v }))}
+                {numberInput(L('Son veri satırı (0: sona kadar)'), range.lastRow, (v) => setRange({ ...range, lastRow: v }))}
                 <label className="block">
-                  <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>Tarih sırası (metin hücreler)</span>
+                  <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>{L('Tarih sırası (metin hücreler)')}</span>
                   <select value={format.dateOrder} onChange={(e) => setFormat({ ...format, dateOrder: e.target.value as ConvertOptions['dateOrder'] })} className={fieldClass} style={fieldStyle}>
-                    <option value="DMY">Gün.Ay.Yıl</option>
-                    <option value="MDY">Ay/Gün/Yıl</option>
-                    <option value="YMD">Yıl-Ay-Gün</option>
+                    <option value="DMY">{L('Gün.Ay.Yıl')}</option>
+                    <option value="MDY">{L('Ay/Gün/Yıl')}</option>
+                    <option value="YMD">{L('Yıl-Ay-Gün')}</option>
                   </select>
                 </label>
                 <label className="block">
-                  <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>Ondalık işareti (metin hücreler)</span>
+                  <span className="block mb-1" style={{ color: 'var(--text-muted)' }}>{L('Ondalık işareti (metin hücreler)')}</span>
                   <select value={format.decimalSymbol} onChange={(e) => setFormat({ ...format, decimalSymbol: e.target.value as '.' | ',' })} className={fieldClass} style={fieldStyle}>
-                    <option value=",">Virgül (1.234,50)</option>
-                    <option value=".">Nokta (1,234.50)</option>
+                    <option value=",">{L('Virgül (1.234,50)')}</option>
+                    <option value=".">{L('Nokta (1,234.50)')}</option>
                   </select>
                 </label>
               </div>
@@ -489,19 +490,19 @@ export function ImportModal({
             <>
               <div className="grid grid-cols-2 gap-2">
                 <select value={connectionId} onChange={(e) => pickConnection(e.target.value)} className={fieldClass} style={fieldStyle}>
-                  <option value="">Bağlantı seçin…</option>
+                  <option value="">{L('Bağlantı seçin…')}</option>
                   {connections.map((c) => (
                     <option key={c.id} value={c.id}>{c.name} ({engineLabel(c.engine)})</option>
                   ))}
                 </select>
                 <select value={database} onChange={(e) => setDatabase(e.target.value)} disabled={!databases.length} className={fieldClass} style={fieldStyle}>
-                  <option value="">Veritabanı seçin…</option>
+                  <option value="">{L('Veritabanı seçin…')}</option>
                   {databases.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
                 </select>
               </div>
               {schemas.length > 0 && chosen.map((j) => (
                 <div key={j.sheet} className="grid grid-cols-[1fr_130px_1fr] gap-2 items-center">
-                  <span className="truncate">Sayfa: <b>{j.sheet}</b></span>
+                  <span className="truncate">{L('Sayfa:')} <b>{j.sheet}</b></span>
                   <select value={j.schema} onChange={(e) => patch(j.sheet, { schema: e.target.value, isNew: !tables.some((t) => t.schema === e.target.value && t.name === j.table), mapping: [] })} className={fieldClass} style={fieldStyle}>
                     {schemas.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
@@ -510,7 +511,7 @@ export function ImportModal({
                       list={`tables-${j.sheet}`}
                       value={j.table}
                       onChange={(e) => patch(j.sheet, { table: e.target.value, isNew: !tables.some((t) => t.schema === j.schema && t.name === e.target.value), mapping: [] })}
-                      placeholder="Tablo seçin veya yeni ad yazın"
+                      placeholder={L('Tablo seçin veya yeni ad yazın')}
                       className={fieldClass}
                       style={fieldStyle}
                     />
@@ -518,7 +519,7 @@ export function ImportModal({
                       {tables.filter((t) => t.schema === j.schema).map((t) => <option key={t.name} value={t.name} />)}
                     </datalist>
                     <span className="text-[11px]" style={{ color: j.isNew ? 'var(--warn)' : 'var(--text-dim)' }}>
-                      {j.isNew ? 'Yeni tablo oluşturulacak' : 'Var olan tablo'}
+                      {j.isNew ? L('Yeni tablo oluşturulacak') : L('Var olan tablo')}
                     </span>
                   </div>
                 </div>
@@ -533,13 +534,13 @@ export function ImportModal({
                 <div className="flex gap-2">
                   {(['smart', 'direct', 'none'] as const).map((k) => (
                     <button key={k} type="button" onClick={() => bulkMap(k)} className="px-2 py-1 rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-                      {k === 'smart' ? 'Ada göre eşleştir' : k === 'direct' ? 'Sırayla eşleştir' : 'Tümünü kaldır'}
+                      {k === 'smart' ? L('Ada göre eşleştir') : k === 'direct' ? L('Sırayla eşleştir') : L('Tümünü kaldır')}
                     </button>
                   ))}
                 </div>
               )}
               <div className="grid grid-cols-[1fr_1fr_150px_50px] gap-x-2 gap-y-1 items-center">
-                <b>Hedef alan</b><b>Excel sütunu</b><b>Tip</b><b>Anahtar</b>
+                <b>{L('Hedef alan')}</b><b>{L('Excel sütunu')}</b><b>{L('Tip')}</b><b>{L('Anahtar')}</b>
                 {job.mapping.map((m, i) => (
                   <div key={i} className="contents">
                     {job.isNew ? (
@@ -553,7 +554,7 @@ export function ImportModal({
                       className={fieldClass}
                       style={fieldStyle}
                     >
-                      <option value={-1}>— aktarma —</option>
+                      <option value={-1}>{L('— aktarma —')}</option>
                       {sliced(job.sheet).fields.map((f, k) => <option key={f} value={k}>{f}</option>)}
                     </select>
                     {job.isNew ? (
@@ -577,17 +578,17 @@ export function ImportModal({
                 </label>
               ))}
               {mode !== 'append' && mode !== 'copy' && chosen.some((j) => !j.mapping.some((m) => m.key && m.source >= 0)) && (
-                <div style={{ color: 'var(--warn)' }}>Bu mod için "Alan eşleştirme" adımında anahtar sütun işaretleyin.</div>
+                <div style={{ color: 'var(--warn)' }}>{L('Bu mod için "Alan eşleştirme" adımında anahtar sütun işaretleyin.')}</div>
               )}
               <div className="pt-2 border-t space-y-1" style={{ borderColor: 'var(--border)' }}>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={format.emptyAsNull} onChange={(e) => setFormat({ ...format, emptyAsNull: e.target.checked })} /> Boş metni NULL yap
+                  <input type="checkbox" checked={format.emptyAsNull} onChange={(e) => setFormat({ ...format, emptyAsNull: e.target.checked })} /> {L('Boş metni NULL yap')}
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={continueOnError} onChange={(e) => setContinueOnError(e.target.checked)} /> Hata olursa devam et
+                  <input type="checkbox" checked={continueOnError} onChange={(e) => setContinueOnError(e.target.checked)} /> {L('Hata olursa devam et')}
                 </label>
                 <div style={{ color: 'var(--text-dim)' }}>
-                  {continueOnError ? 'Hatalı satırlar atlanır, kalanlar yazılır.' : 'Tek bir hata olursa hiçbir şey yazılmaz.'}
+                  {continueOnError ? L('Hatalı satırlar atlanır, kalanlar yazılır.') : L('Tek bir hata olursa hiçbir şey yazılmaz.')}
                 </div>
               </div>
             </>
@@ -596,7 +597,7 @@ export function ImportModal({
           {step === 5 && (
             <>
               <div>
-                Mod: <b>{MODES.find((m) => m.id === mode)!.label}</b> · {database} ·{' '}
+                {L('Mod:')} <b>{MODES.find((m) => m.id === mode)!.label}</b> · {database} ·{' '}
                 {chosen.map((j) => `${j.sheet} → ${j.schema}.${j.table}`).join(', ')}
               </div>
               {destructive && !running && (
@@ -604,16 +605,16 @@ export function ImportModal({
                   <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
                   <span>
                     {mode === 'copy'
-                      ? `Şu tablolardaki TÜM kayıtlar silinip Excel'deki veriler yazılacak: ${chosen.map((j) => `${j.schema}.${j.table}`).join(', ')}.`
-                      : `Excel'deki anahtarlarla eşleşen kayıtlar şu tablolardan silinecek: ${chosen.map((j) => `${j.schema}.${j.table}`).join(', ')}.`}{' '}
-                    Geri alınamaz; onaylıyorum.
+                      ? L('Şu tablolardaki TÜM kayıtlar silinip Excel\'deki veriler yazılacak: {0}.', chosen.map((j) => `${j.schema}.${j.table}`).join(', '))
+                      : L('Excel\'deki anahtarlarla eşleşen kayıtlar şu tablolardan silinecek: {0}.', chosen.map((j) => `${j.schema}.${j.table}`).join(', '))}{' '}
+                    {L('Geri alınamaz; onaylıyorum.')}
                   </span>
                 </label>
               )}
               {running && (
                 <div className="flex items-center gap-2">
                   <Loader2 size={14} className="animate-spin" />
-                  {progress && continueOnError ? `${progress.done} / ${progress.total} satır` : 'Aktarılıyor…'}
+                  {progress && continueOnError ? L('{0} / {1} satır', progress.done, progress.total) : L('Aktarılıyor…')}
                 </div>
               )}
               <div ref={logRef} className="rounded-xl border p-2 h-[280px] overflow-y-auto font-mono-sql text-[11.5px] select-text" style={{ borderColor: 'var(--border)' }}>
@@ -637,23 +638,23 @@ export function ImportModal({
             disabled={step === 0 || running || busy}
             className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35"
           >
-            Geri
+            {L('Geri')}
           </button>
           {step < 5 ? (
             <button type="button" onClick={next} disabled={!canNext || busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent)', color: '#fff' }}>
-              {busy && <Loader2 size={13} className="animate-spin" />} İleri
+              {busy && <Loader2 size={13} className="animate-spin" />} {L('İleri')}
             </button>
           ) : running ? (
-            <button type="button" onClick={() => (cancelRef.current = true)} disabled={!continueOnError} title={continueOnError ? '' : 'Tek transaction iptal edilemez'} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border disabled:opacity-35" style={{ borderColor: 'var(--border)' }}>
-              <Square size={12} /> İptal
+            <button type="button" onClick={() => (cancelRef.current = true)} disabled={!continueOnError} title={continueOnError ? '' : L('Tek transaction iptal edilemez')} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border disabled:opacity-35" style={{ borderColor: 'var(--border)' }}>
+              <Square size={12} /> {L('İptal')}
             </button>
           ) : (
             <div className="flex gap-2">
               {finished && (
-                <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">Kapat</button>
+                <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">{L('Kapat')}</button>
               )}
               <button type="button" onClick={start} disabled={destructive && !confirmed} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent)', color: '#fff' }}>
-                <Play size={12} /> {finished ? 'Tekrar başlat' : 'Başlat'}
+                <Play size={12} /> {finished ? L('Tekrar başlat') : L('Başlat')}
               </button>
             </div>
           )}

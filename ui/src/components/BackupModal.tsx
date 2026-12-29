@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { DatabaseBackup, Loader2, X } from 'lucide-react'
 import { ConnectionProfile } from '../types/db'
 import { backupDatabase, joinServerPath, restoreDatabase, serverFolders, userDatabases } from '../lib/backup'
+import { L } from '../i18n'
 
 const stamp = () => {
   const d = new Date()
@@ -74,10 +75,10 @@ export function BackupModal({
     try {
       if (mode === 'backup') {
         await backupDatabase(connectionId, database, path.trim())
-        setResult({ ok: true, text: `Yedek alındı: ${path.trim()}` })
+        setResult({ ok: true, text: L('Yedek alındı: {0}', path.trim()) })
       } else {
         await restoreDatabase(connectionId, path.trim(), restoreName.trim(), overwrite)
-        setResult({ ok: true, text: `"${restoreName.trim()}" geri yüklendi` })
+        setResult({ ok: true, text: L('"{0}" geri yüklendi', restoreName.trim()) })
         setConfirmText('')
         setDatabases(await userDatabases(connectionId))
       }
@@ -93,7 +94,7 @@ export function BackupModal({
       <div className="w-full max-w-[560px] rounded-2xl animate-pop" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
         <div className="flex items-center gap-2.5 px-5 py-3.5 border-b" style={{ borderColor: 'var(--border)' }}>
           <DatabaseBackup size={18} style={{ color: 'var(--accent)' }} />
-          <h3 className="text-[14.5px] font-semibold">SQL Server Yedek</h3>
+          <h3 className="text-[14.5px] font-semibold">{L('SQL Server Yedek')}</h3>
           <button type="button" disabled={busy} onClick={onClose} className="ml-auto p-1 rounded-md hover:bg-[var(--bg-hover)] disabled:opacity-30">
             <X size={15} />
           </button>
@@ -110,12 +111,12 @@ export function BackupModal({
                 className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold ${mode === m ? '' : 'hover:bg-[var(--bg-hover)]'}`}
                 style={{ background: mode === m ? 'var(--accent-soft)' : undefined }}
               >
-                {m === 'backup' ? 'Yedek al' : 'Geri yükle'}
+                {m === 'backup' ? L('Yedek al') : L('Geri yükle')}
               </button>
             ))}
           </div>
 
-          <Label text="Bağlantı">
+          <Label text={L('Bağlantı')}>
             <select value={connectionId} disabled={busy} onChange={(e) => setConnectionId(e.target.value)} className={INPUT} style={INPUT_STYLE}>
               {connections.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -124,7 +125,7 @@ export function BackupModal({
           </Label>
 
           {mode === 'backup' && (
-            <Label text="Veritabanı">
+            <Label text={L('Veritabanı')}>
               <select value={database} disabled={busy} onChange={(e) => setDatabase(e.target.value)} className={INPUT} style={INPUT_STYLE}>
                 {databases.map((d) => (
                   <option key={d}>{d}</option>
@@ -133,9 +134,9 @@ export function BackupModal({
             </Label>
           )}
 
-          <Label text="Yedek dosyası (SQL Server'ın çalıştığı makinedeki yol)">
+          <Label text={L('Yedek dosyası (SQL Server\'ın çalıştığı makinedeki yol)')}>
             <input
-              aria-label="Yedek dosyası"
+              aria-label={L('Yedek dosyası')}
               value={path}
               disabled={busy}
               onChange={(e) => setPath(e.target.value)}
@@ -146,18 +147,17 @@ export function BackupModal({
           </Label>
 
           {mode === 'restore' && (
-            <Label text="Geri yüklenecek veritabanının adı">
-              <input aria-label="Veritabanı adı" value={restoreName} disabled={busy} onChange={(e) => setRestoreName(e.target.value)} className={INPUT} style={INPUT_STYLE} />
+            <Label text={L('Geri yüklenecek veritabanının adı')}>
+              <input aria-label={L('Veritabanı adı')} value={restoreName} disabled={busy} onChange={(e) => setRestoreName(e.target.value)} className={INPUT} style={INPUT_STYLE} />
             </Label>
           )}
 
           {overwrite && (
             <div className="rounded-xl p-3 space-y-2" style={{ background: 'var(--err-soft)' }}>
               <div className="text-[12px]" style={{ color: 'var(--err)' }}>
-                "{restoreName.trim()}" veritabanı var. Geri yükleme içindeki tüm verileri yedektekiyle değiştirir, açık bağlantıları keser ve geri alınamaz.
-                Onaylamak için veritabanı adını yaz.
+                "{restoreName.trim()}{L('" veritabanı var. Geri yükleme içindeki tüm verileri yedektekiyle değiştirir, açık bağlantıları keser ve geri alınamaz. Onaylamak için veritabanı adını yaz.')}
               </div>
-              <input aria-label="Onay" value={confirmText} disabled={busy} onChange={(e) => setConfirmText(e.target.value)} className={INPUT} style={INPUT_STYLE} />
+              <input aria-label={L('Onay')} value={confirmText} disabled={busy} onChange={(e) => setConfirmText(e.target.value)} className={INPUT} style={INPUT_STYLE} />
             </div>
           )}
 
@@ -170,7 +170,7 @@ export function BackupModal({
 
         <div className="flex justify-end gap-2 px-5 py-3.5 border-t" style={{ borderColor: 'var(--border)' }}>
           <button type="button" disabled={busy} onClick={onClose} className="px-3.5 py-1.5 rounded-xl text-[12px] hover:bg-[var(--bg-hover)] disabled:opacity-30">
-            Kapat
+            {L('Kapat')}
           </button>
           <button
             type="button"
@@ -180,7 +180,7 @@ export function BackupModal({
             style={{ background: overwrite ? 'var(--err)' : 'var(--accent-solid)' }}
           >
             {busy && <Loader2 size={13} className="animate-spin" />}
-            {mode === 'backup' ? 'Yedeği al' : overwrite ? 'Üstüne yükle' : 'Geri yükle'}
+            {mode === 'backup' ? L('Yedeği al') : overwrite ? L('Üstüne yükle') : L('Geri yükle')}
           </button>
         </div>
       </div>

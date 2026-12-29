@@ -2,6 +2,7 @@
 import { CellValue, ColumnInfo, ConnectionProfile, QueryResult, TableStructure } from '../types/db'
 import { buildWhereFromRules, FilterRule } from '../components/FilterSortPanel'
 import { rpc } from './rpc'
+import { L } from '../i18n'
 
 export interface LookupItem {
   value: CellValue
@@ -48,7 +49,7 @@ export function createLookup(connection: ConnectionProfile, database: string) {
       filter: buildWhereFromRules(rules, columns, connection.engine) || undefined,
       requestId: `fk_${Date.now()}`,
     })
-    if (!res.ok) throw new Error(res.error ?? 'Liste alınamadı')
+    if (!res.ok) throw new Error(res.error ?? L('Liste alınamadı'))
     const at = (name?: string) => res.columns.findIndex((c) => c.name === name)
     return res.rows.map((row) => ({ value: row[at(target)], label: label ? String(row[at(label)] ?? '') : '' }))
   }

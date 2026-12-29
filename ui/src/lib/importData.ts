@@ -4,16 +4,17 @@ import type { CellValue, DbEngine, QueryResult } from '../types/db'
 import type { SheetCell } from './sheetRows'
 import { quoteIdent, sqlString } from './utils'
 import { valueProblem } from './values'
+import { L } from '../i18n'
 
 export type ImportMode = 'append' | 'update' | 'upsert' | 'appendNew' | 'delete' | 'copy'
 
 export const MODES: { id: ImportMode; label: string; help: string; needsKey: boolean }[] = [
-  { id: 'append', label: 'Append', help: 'Tüm satırları ekler.', needsKey: false },
-  { id: 'update', label: 'Update', help: 'Anahtarı eşleşen kayıtları günceller.', needsKey: true },
-  { id: 'upsert', label: 'Append/Update', help: 'Varsa günceller, yoksa ekler.', needsKey: true },
-  { id: 'appendNew', label: 'Append without update', help: 'Yalnızca hedefte olmayanları ekler.', needsKey: true },
-  { id: 'delete', label: 'Delete', help: "Excel'deki anahtarlarla eşleşen kayıtları siler.", needsKey: true },
-  { id: 'copy', label: 'Copy', help: "Tablodaki tüm kayıtları siler, Excel'i yazar.", needsKey: false },
+  { id: 'append', label: 'Append', help: L('Tüm satırları ekler.'), needsKey: false },
+  { id: 'update', label: 'Update', help: L('Anahtarı eşleşen kayıtları günceller.'), needsKey: true },
+  { id: 'upsert', label: 'Append/Update', help: L('Varsa günceller, yoksa ekler.'), needsKey: true },
+  { id: 'appendNew', label: 'Append without update', help: L('Yalnızca hedefte olmayanları ekler.'), needsKey: true },
+  { id: 'delete', label: 'Delete', help: L('Excel\'deki anahtarlarla eşleşen kayıtları siler.'), needsKey: true },
+  { id: 'copy', label: 'Copy', help: L('Tablodaki tüm kayıtları siler, Excel\'i yazar.'), needsKey: false },
 ]
 
 export interface ConvertOptions {
@@ -63,7 +64,7 @@ function parseNumber(v: string | number | boolean, decimalSymbol: '.' | ','): st
   const group = decimalSymbol === ',' ? '\\.' : ','
   const dec = decimalSymbol === ',' ? ',' : '\\.'
   const re = new RegExp(`^-?(\\d{1,3}(${group}\\d{3})+|\\d+)?(${dec}\\d*)?([eE][+-]?\\d+)?$`)
-  if (!/\d/.test(s) || !re.test(s)) throw new Error(`'${v}' sayı değil`)
+  if (!/\d/.test(s) || !re.test(s)) throw new Error(L('\'{0}\' sayı değil', v))
   return s.split(decimalSymbol === ',' ? '.' : ',').join('').replace(',', '.')
 }
 
@@ -75,7 +76,7 @@ function parseDate(v: string, order: ConvertOptions['dateOrder']) {
   if (iso) [, y, m, d, ...rest] = iso
   else {
     const local = new RegExp(String.raw`^(\d{1,2})[-./](\d{1,2})[-./](\d{4})` + time).exec(s)
-    if (!local || order === 'YMD') throw new Error(`'${v}' tarih olarak okunamadı`)
+    if (!local || order === 'YMD') throw new Error(L('\'{0}\' tarih olarak okunamadı', v))
     const [, a, b, year, ...more] = local
     y = year
     ;[d, m] = order === 'DMY' ? [a, b] : [b, a]
@@ -84,7 +85,7 @@ function parseDate(v: string, order: ConvertOptions['dateOrder']) {
   const [h = '0', mi = '0', se = '0', fraction = ''] = rest
   const check = new Date(Date.UTC(+y, +m - 1, +d))
   if (check.getUTCMonth() !== +m - 1 || check.getUTCDate() !== +d || +h > 23 || +mi > 59 || +se > 59) {
-    throw new Error(`'${v}' geçerli bir tarih değil`)
+    throw new Error(L('\'{0}\' geçerli bir tarih değil', v))
   }
   const p = (x: string) => x.padStart(2, '0')
   return { day: `${y}-${p(m)}-${p(d)}`, time: `${p(h)}:${p(mi)}:${p(se)}`, fraction }
@@ -102,7 +103,7 @@ export function convert(v: string | number | boolean | null, dataType: string, o
     const s = String(v).trim().toLocaleLowerCase('tr')
     if (['1', 'true', 'evet', 'yes', 'doğru', 't'].includes(s)) return true
     if (['0', 'false', 'hayır', 'no', 'yanlış', 'f'].includes(s)) return false
-    throw new Error(`'${v}' evet/hayır değeri değil`)
+    throw new Error(L('\'{0}\' evet/hayır değeri değil', v))
   } else if (kind === 'date' || kind === 'datetime') {
     if (/offset|with time zone|timestamptz/i.test(dataType)) return String(v)
     const d = parseDate(String(v), o.dateOrder)
@@ -112,7 +113,7 @@ export function convert(v: string | number | boolean | null, dataType: string, o
     // SQLite tarihleri metin saklar; alışılmış biçim boşlukludur
     return `${d.day}${o.sqlite ? ' ' : 'T'}${d.time}${d.fraction ? `.${d.fraction.slice(0, digits)}` : ''}`
   } else if (kind === 'binary') {
-    throw new Error('binary sütuna içe aktarma desteklenmiyor')
+    throw new Error(L('binary sütuna içe aktarma desteklenmiyor'))
   } else out = String(v)
 
   const problem = valueProblem({ dataType } as never, out)
@@ -184,7 +185,7 @@ export function createTableSql(t: Target): string {
 
 function assertKeys(mode: ImportMode, t: Target) {
   if (MODES.find((m) => m.id === mode)!.needsKey && !t.columns.some((c) => c.key)) {
-    throw new Error('Bu mod için en az bir anahtar sütun seçin.')
+    throw new Error(L('Bu mod için en az bir anahtar sütun seçin.'))
   }
 }
 
@@ -202,7 +203,7 @@ export function buildBatch(
   const table = fullName(t)
   const names = t.columns.map((c) => quoteIdent(c.name, e)).join(', ')
   const settable = t.columns.map((c, i) => ({ c, i })).filter(({ c }) => !c.key && !c.identity)
-  if (mode === 'update' && settable.length === 0) throw new Error('Güncellenecek (anahtar dışı) sütun yok.')
+  if (mode === 'update' && settable.length === 0) throw new Error(L('Güncellenecek (anahtar dışı) sütun yok.'))
 
   const inserts = mode !== 'update' && mode !== 'delete'
   // MySQL auto_increment sütununa değer doğrudan yazılabilir
@@ -282,7 +283,7 @@ export function buildBatch(
       'BEGIN CATCH',
       'IF @@TRANCOUNT > 0 ROLLBACK;',
       "IF @r = 0 THROW;",
-      "DECLARE @m nvarchar(2048) = CONCAT(N'Excel satır ', @r, N': ', ERROR_MESSAGE());",
+      `DECLARE @m nvarchar(2048) = CONCAT(N'${L('Excel satır')} ', @r, N': ', ERROR_MESSAGE());`,
       'THROW 50000, @m, 1;',
       'END CATCH;',
       'SELECT @i, @u, @d;',
@@ -341,7 +342,7 @@ export async function runImport(
   const counts: Counts = { inserted: 0, updated: 0, deleted: 0, failed: 0 }
   const send = async (sql: string) => {
     const res = await hooks.execute(sql)
-    if (!res.ok) throw new Error(res.error || 'Sorgu başarısız')
+    if (!res.ok) throw new Error(res.error || L('Sorgu başarısız'))
     const [i = 0, u = 0, d = 0] = (res.rows[0] ?? []).map(Number)
     counts.inserted += i
     counts.updated += u
@@ -374,7 +375,7 @@ export async function runImport(
 
   for (let i = 0; i < rows.length; i += CHUNK) {
     if (hooks.cancelled()) {
-      hooks.log('warn', `İptal edildi; ${i} satır işlendi, kalanı yazılmadı.`)
+      hooks.log('warn', L('İptal edildi; {0} satır işlendi, kalanı yazılmadı.', i))
       break
     }
     const slice = rows.slice(i, i + CHUNK)
@@ -388,7 +389,7 @@ export async function runImport(
         } catch (e) {
           counts.failed++
           const message = (e as Error).message
-          hooks.log('error', message.startsWith('Excel satır') ? message : `Excel satır ${row.row}: ${message}`)
+          hooks.log('error', message.startsWith(L('Excel satır')) ? message : L('Excel satır {0}: {1}', row.row, message))
         }
       }
     }

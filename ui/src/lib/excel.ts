@@ -2,6 +2,7 @@
 import * as XLSX from 'xlsx'
 import { CellValue, ResultColumn } from '../types/db'
 import type { Sheet, SheetCell } from './sheetRows'
+import { L, locale } from '../i18n'
 
 export type { SheetCell, Sheet, RowRange, SourceRow } from './sheetRows'
 export { sliceSheet } from './sheetRows'
@@ -56,7 +57,7 @@ export function buildXlsx(
 ): Uint8Array {
   const offset = options.headers ? 1 : 0
   if (rows.length + offset > EXCEL_MAX_ROWS) {
-    throw new Error(`Excel bir sayfada en fazla ${EXCEL_MAX_ROWS.toLocaleString('tr-TR')} satır tutar. Filtreleyip tekrar deneyin.`)
+    throw new Error(L('Excel bir sayfada en fazla {0} satır tutar. Filtreleyip tekrar deneyin.', EXCEL_MAX_ROWS.toLocaleString(locale)))
   }
   const sheet: XLSX.WorkSheet = {}
   if (options.headers) {

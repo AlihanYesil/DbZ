@@ -1,8 +1,9 @@
 // Açık sekmeler bu bilgisayarda saklanır; uygulama yeniden açılınca geri gelir.
 import { WorkspaceTab } from '../types/db'
+import { L } from '../i18n'
 
 const KEY = 'dbz_tabs'
-const HOME: WorkspaceTab = { id: 'home', kind: 'home', title: 'Başlangıç' }
+const HOME: WorkspaceTab = { id: 'home', kind: 'home', title: L('Başlangıç') }
 
 export function loadWorkspace(): { tabs: WorkspaceTab[]; activeTabId: string } {
   try {

@@ -3,6 +3,7 @@ import { DbEngine } from '../types/db'
 import { definitions, dropSql, mask, ObjectRef, renameDefinition, splitSignature } from './routines'
 import { listSql } from './otherObjects'
 import { quoteIdent } from './utils.ts'
+import { L } from '../i18n'
 
 export interface ObjectSide {
   engine: DbEngine
@@ -27,7 +28,7 @@ export interface Item {
   defs: string[]
 }
 
-const LABEL: Record<string, string> = { view: 'view', matview: 'materialized view', function: 'fonksiyon', procedure: 'prosedür', trigger: 'trigger' }
+const LABEL: Record<string, string> = { view: 'view', matview: 'materialized view', function: L('fonksiyon'), procedure: L('prosedür'), trigger: 'trigger' }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -118,7 +119,7 @@ async function read(side: ObjectSide, notes: string[], label: string): Promise<M
   for (const row of await query(listSql(engine, 'trigger', schema))) {
     const [name, table, code] = [String(row[0]), String(row[1]), String(row[3] ?? '')]
     if (code.trim()) add({ engine, kind: 'trigger', schema, name, table }, [code.trim()])
-    else notes.push(`${label} trigger ${name}: kod okunamadı`)
+    else notes.push(L('{0} trigger {1}: kod okunamadı', label, name))
   }
   return out
 }
@@ -126,8 +127,8 @@ async function read(side: ObjectSide, notes: string[], label: string): Promise<M
 export async function objectDiff(source: ObjectSide, target: ObjectSide, dropExtras: boolean, newTables: string[]): Promise<ObjectDiff> {
   const engine = source.engine
   const notes: string[] = []
-  const from = await read(source, notes, 'Kaynak')
-  const to = await read(target, notes, 'Hedef')
+  const from = await read(source, notes, L('Kaynak'))
+  const to = await read(target, notes, L('Hedef'))
   const changed: { item: Item; replace: boolean }[] = []
   const fresh = new Set(newTables.map((t) => t.toLowerCase()))
 
@@ -159,8 +160,8 @@ export async function objectDiff(source: ObjectSide, target: ObjectSide, dropExt
   const extras = sortByUse([...to.values()]).reverse()
   for (const item of extras) {
     if (dropExtras) drops.push(dropSql(item.ref))
-    else notes.push(`Yalnızca hedefte: ${LABEL[item.ref.kind]} ${item.ref.name}`)
+    else notes.push(L('Yalnızca hedefte: {0} {1}', LABEL[item.ref.kind], item.ref.name))
   }
-  if (added || updated || drops.length) notes.push(`View / fonksiyon / trigger: ${added} eklenecek, ${updated} değiştirilecek, ${drops.length} silinecek.`)
+  if (added || updated || drops.length) notes.push(L('View / fonksiyon / trigger: {0} eklenecek, {1} değiştirilecek, {2} silinecek.', added, updated, drops.length))
   return { drops, creates, notes }
 }

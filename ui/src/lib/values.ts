@@ -1,4 +1,5 @@
 import { CellValue, ColumnInfo, QueryResult, ResultColumn } from '../types/db'
+import { L } from '../i18n'
 
 // Masaüstü tarafı decimal / money değerlerini sistem diline göre ("3,14") metin olarak gönderir;
 // SQL ise nokta bekler. Gelen sonuçlar ve elle girilen sayılar tek biçime çevrilir.
@@ -33,19 +34,19 @@ export function valueProblem(col: ColumnInfo, v: CellValue): string | null {
 
   if (/^(tinyint|smallint|int|integer|bigint|decimal|numeric|money|smallmoney|float|real|double)/.test(type)) {
     if (typeof v === 'boolean') return null
-    if (!/^\s*-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$/.test(s)) return `'${shown}' sayı değil`
+    if (!/^\s*-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$/.test(s)) return L('\'{0}\' sayı değil', shown)
     const range = INTEGER_RANGE[type]
     if (range) {
       const n = Number(s)
-      if (!Number.isInteger(n)) return `'${shown}' tam sayı değil`
-      if (n < range[0] || n > range[1]) return `'${shown}' ${type} sınırının dışında`
+      if (!Number.isInteger(n)) return L('\'{0}\' tam sayı değil', shown)
+      if (n < range[0] || n > range[1]) return L('\'{0}\' {1} sınırının dışında', shown, type)
     }
     return null
   }
 
   const length = /char.*\((\d+)\)/.exec(type)
   if (length && s.trimEnd().length > Number(length[1])) {
-    return `metin ${s.length} karakter, sütun en fazla ${length[1]} alıyor`
+    return L('metin {0} karakter, sütun en fazla {1} alıyor', s.length, length[1])
   }
   return null
 }

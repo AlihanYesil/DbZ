@@ -49,7 +49,7 @@ public sealed class RpcRouter
     private async Task<ConnectionProfile> RequireConnectionAsync(string connectionId)
     {
         var profile = _store.GetByIdWithPassword(connectionId)
-            ?? throw new InvalidOperationException("Bağlantı bulunamadı. Lütfen bağlantıyı kontrol edin.");
+            ?? throw new InvalidOperationException(Msg.T("Bağlantı bulunamadı. Lütfen bağlantıyı kontrol edin.", "Connection not found. Please check the connection."));
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         return await _tunnels.ApplyAsync(profile, key => _store.SetSshHostKey(connectionId, key), cts.Token);
     }
@@ -76,11 +76,17 @@ public sealed class RpcRouter
                 return new { ok = true };
             }
 
+            case "app.setLanguage":
+            {
+                Msg.SetLanguage(GetString(p, "language"));
+                return new { ok = true };
+            }
+
             case "file.save":
             {
                 var filename = GetString(p, "filename") ?? "export.csv";
                 var content = GetString(p, "content") ?? "";
-                var filter = GetString(p, "filter") ?? "Tüm Dosyalar (*.*)|*.*";
+                var filter = GetString(p, "filter") ?? Msg.T("Tüm Dosyalar (*.*)|*.*", "All Files (*.*)|*.*");
                 var saved = await _saveFileAsync(filename, content, filter);
                 return new { ok = saved };
             }
@@ -117,7 +123,7 @@ public sealed class RpcRouter
             case "connections.save":
             {
                 var profile = p.Deserialize<ConnectionProfile>(JsonOpts)
-                    ?? throw new ArgumentException("Geçersiz bağlantı bilgisi.");
+                    ?? throw new ArgumentException(Msg.T("Geçersiz bağlantı bilgisi.", "Invalid connection data."));
                 _tunnels.Close(profile.Id);
                 return _store.Upsert(profile);
             }
@@ -146,7 +152,7 @@ public sealed class RpcRouter
             case "connections.test":
             {
                 var profile = p.Deserialize<ConnectionProfile>(JsonOpts)
-                    ?? throw new ArgumentException("Geçersiz bağlantı bilgisi.");
+                    ?? throw new ArgumentException(Msg.T("Geçersiz bağlantı bilgisi.", "Invalid connection data."));
                 profile = _store.ResolveWithPassword(profile);
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 // deneme tüneli açık kalan asıl tünele dokunmasın
@@ -285,7 +291,7 @@ public sealed class RpcRouter
             {
                 var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
                 if (GetProvider(conn.Engine) is not SqlServerProvider mssql)
-                    throw new ArgumentException("Bu plan komutu yalnızca SQL Server içindir.");
+                    throw new ArgumentException(Msg.T("Bu plan komutu yalnızca SQL Server içindir.", "This plan command is only for SQL Server."));
                 var db = GetString(p, "database") ?? conn.Database;
                 var sql = RequireString(p, "sql");
                 var reqId = GetString(p, "requestId") ?? Guid.NewGuid().ToString("N");
@@ -316,7 +322,7 @@ public sealed class RpcRouter
             case "table.data":
             {
                 var req = p.Deserialize<TableDataRequest>(JsonOpts)
-                    ?? throw new ArgumentException("Geçersiz tablo isteği.");
+                    ?? throw new ArgumentException(Msg.T("Geçersiz tablo isteği.", "Invalid table request."));
                 var conn = await RequireConnectionAsync(req.ConnectionId);
                 if (string.IsNullOrWhiteSpace(req.Database)) req.Database = conn.Database;
                 var reqId = req.RequestId ?? Guid.NewGuid().ToString("N");
@@ -336,7 +342,7 @@ public sealed class RpcRouter
             case "table.applyChanges":
             {
                 var req = p.Deserialize<DataChangesRequest>(JsonOpts)
-                    ?? throw new ArgumentException("Geçersiz değişiklik paketi.");
+                    ?? throw new ArgumentException(Msg.T("Geçersiz değişiklik paketi.", "Invalid change set."));
                 var previewOnly = GetBool(p, "previewOnly") ?? false;
                 var conn = await RequireConnectionAsync(req.ConnectionId);
                 if (string.IsNullOrWhiteSpace(req.Database)) req.Database = conn.Database;
@@ -361,7 +367,7 @@ public sealed class RpcRouter
             case "redis.write":
             {
                 var conn = await RequireConnectionAsync(RequireString(p, "connectionId"));
-                var write = p.Deserialize<RedisWriteRequest>(JsonOpts) ?? throw new ArgumentException("Geçersiz istek.");
+                var write = p.Deserialize<RedisWriteRequest>(JsonOpts) ?? throw new ArgumentException(Msg.T("Geçersiz istek.", "Invalid request."));
                 await _redis.WriteAsync(conn, RequireString(p, "database"), write);
                 return new { ok = true };
             }
@@ -391,7 +397,7 @@ public sealed class RpcRouter
 
             case "jobs.save":
             {
-                var job = p.Deserialize<Job>(JsonOpts) ?? throw new ArgumentException("Geçersiz iş.");
+                var job = p.Deserialize<Job>(JsonOpts) ?? throw new ArgumentException(Msg.T("Geçersiz iş.", "Invalid job."));
                 return await _jobs.SaveAsync(job);
             }
 
@@ -415,7 +421,7 @@ public sealed class RpcRouter
             case "saved.save":
             {
                 var q = p.Deserialize<SavedQuery>(JsonOpts)
-                    ?? throw new ArgumentException("Geçersiz kayıtlı sorgu.");
+                    ?? throw new ArgumentException(Msg.T("Geçersiz kayıtlı sorgu.", "Invalid saved query."));
                 return _store.UpsertSavedQuery(q);
             }
 
@@ -433,7 +439,7 @@ public sealed class RpcRouter
     /// <summary>Hem arayüzden hem "dbZ.exe --job id" ile çağrılır.</summary>
     public async Task<string> RunJobAsync(string id)
     {
-        var job = _jobs.List().FirstOrDefault(j => j.Id == id) ?? throw new InvalidOperationException("İş bulunamadı.");
+        var job = _jobs.List().FirstOrDefault(j => j.Id == id) ?? throw new InvalidOperationException(Msg.T("İş bulunamadı.", "Job not found."));
         var conn = await RequireConnectionAsync(job.ConnectionId);
         return await JobStore.RunAsync(job, conn, GetProvider(conn.Engine));
     }

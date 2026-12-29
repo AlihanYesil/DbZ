@@ -6,6 +6,7 @@ import { TableRef } from './tableOps'
 import { createTableSql, indexSql, listObjects, literal, selectExpr, Column, Table } from './transfer'
 import { quoteIdent } from './utils'
 import { objectDiff, ObjectSide } from './syncObjects'
+import { L, locale } from '../i18n'
 
 export interface SyncSide {
   conn: ConnectionProfile
@@ -38,7 +39,7 @@ const objectSide = (s: SyncSide): ObjectSide => ({
 
 export async function structureDiff(source: SyncSide, target: SyncSide, dropExtras: boolean, onProgress: (m: string) => void, withObjects = false): Promise<SyncResult> {
   const e = source.conn.engine
-  if (target.conn.engine !== e) throw new Error('Yapı eşitleme aynı tür veritabanları arasında yapılır.')
+  if (target.conn.engine !== e) throw new Error(L('Yapı eşitleme aynı tür veritabanları arasında yapılır.'))
   const statements: string[] = []
   const later: string[] = []
   const notes: string[] = []
@@ -94,7 +95,7 @@ export async function structureDiff(source: SyncSide, target: SyncSide, dropExtr
         design.splice(design.indexOf(extra), 1)
         changed = true
       }
-    } else if (have.size) notes.push(`${t.name}: hedefte fazladan sütun var (${[...have.values()].map((c) => c.name).join(', ')})`)
+    } else if (have.size) notes.push(L('{0}: hedefte fazladan sütun var ({1})', t.name, [...have.values()].map((c) => c.name).join(', ')))
 
     if (changed) {
       try {
@@ -116,10 +117,10 @@ export async function structureDiff(source: SyncSide, target: SyncSide, dropExtr
 
   for (const extra of dst.values()) {
     if (dropExtras) statements.push(`DROP TABLE ${full(extra.name)}`)
-    else notes.push(`Yalnızca hedefte: ${extra.name}`)
+    else notes.push(L('Yalnızca hedefte: {0}', extra.name))
   }
   if (!withObjects) return { statements: [...statements, ...later], notes }
-  onProgress('View, fonksiyon ve trigger’lar karşılaştırılıyor…')
+  onProgress(L('View, fonksiyon ve trigger’lar karşılaştırılıyor…'))
   const objects = await objectDiff(objectSide(source), objectSide(target), dropExtras, newTables)
   return { statements: [...objects.drops, ...statements, ...later, ...objects.creates], notes: [...notes, ...objects.notes] }
 }
@@ -128,22 +129,22 @@ const columnsOf = (t: Table) => t.columns.filter((c: Column) => c.computed === n
 
 export async function dataDiff(source: SyncSide, target: SyncSide, table: string, deleteExtras: boolean): Promise<SyncResult> {
   const e = source.conn.engine
-  if (target.conn.engine !== e) throw new Error('Veri eşitleme aynı tür veritabanları arasında yapılır.')
+  if (target.conn.engine !== e) throw new Error(L('Veri eşitleme aynı tür veritabanları arasında yapılır.'))
   const a = await describeTable(ref(source, table))
   const b = await describeTable(ref(target, table))
   const primary = a.keys.find((k) => k.kind === 'primary')?.columns ?? []
-  if (!primary.length) throw new Error(`${table}: birincil anahtar yok, satırlar eşleştirilemez.`)
+  if (!primary.length) throw new Error(L('{0}: birincil anahtar yok, satırlar eşleştirilemez.', table))
   const inTarget = new Set(b.columns.map((c) => key(c.name)))
   const columns = columnsOf(a).filter((c) => inTarget.has(key(c.name)))
   const at = primary.map((p) => columns.findIndex((c) => key(c.name) === key(p.name)))
-  if (at.some((i) => i < 0)) throw new Error(`${table}: birincil anahtar iki tarafta da olmalı.`)
+  if (at.some((i) => i < 0)) throw new Error(L('{0}: birincil anahtar iki tarafta da olmalı.', table))
 
   const full = (s: SyncSide) => `${quoteIdent(s.schema, e)}.${quoteIdent(table, e)}`
   const read = async (s: SyncSide) => {
     const select = columns.map((c, i) => `${selectExpr(c, e)} AS c${i}`).join(', ')
     const sql = e === 'mssql' ? `SELECT TOP (${DATA_LIMIT + 1}) ${select} FROM ${full(s)}` : `SELECT ${select} FROM ${full(s)} LIMIT ${DATA_LIMIT + 1}`
     const rows = await dbQuery(s.conn.id, s.database, sql, DATA_LIMIT + 1)
-    if (rows.length > DATA_LIMIT) throw new Error(`${table}: ${DATA_LIMIT.toLocaleString('tr-TR')} satırdan büyük tablolar karşılaştırılmaz.`)
+    if (rows.length > DATA_LIMIT) throw new Error(L('{0}: {1} satırdan büyük tablolar karşılaştırılmaz.', table, DATA_LIMIT.toLocaleString(locale)))
     return new Map(rows.map((r) => [JSON.stringify(at.map((i) => r[i])), r]))
   }
 
@@ -179,9 +180,9 @@ export async function dataDiff(source: SyncSide, target: SyncSide, table: string
       inserts.push(`SELECT setval(pg_get_serial_sequence('${full(target).replace(/'/g, "''")}', '${c.name.replace(/'/g, "''")}'), max(${column})) FROM ${full(target)} HAVING max(${column}) IS NOT NULL`)
     }
   }
-  const extra = !deleteExtras && to.size ? [`Yalnızca hedefte ${to.size} satır var (silinmeyecek).`] : []
+  const extra = !deleteExtras && to.size ? [L('Yalnızca hedefte {0} satır var (silinmeyecek).', to.size)] : []
   return {
     statements: [...deletes, ...updates, ...inserts],
-    notes: [`${inserts.length} eklenecek, ${updates.length} güncellenecek, ${deletes.length} silinecek.`, ...extra],
+    notes: [L('{0} eklenecek, {1} güncellenecek, {2} silinecek.', inserts.length, updates.length, deletes.length), ...extra],
   }
 }

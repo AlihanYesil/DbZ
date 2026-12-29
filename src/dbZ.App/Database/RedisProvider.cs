@@ -316,12 +316,12 @@ public sealed class RedisProvider
         var key = Key(r.Key);
         double Score() => double.TryParse((r.Score ?? "").Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var s)
             ? s
-            : throw new InvalidOperationException("Skor bir sayı olmalı.");
+            : throw new InvalidOperationException(Msg.T("Skor bir sayı olmalı.", "The score must be a number."));
 
         switch (r.Op)
         {
             case "create":
-                if (await db.KeyExistsAsync(key)) throw new InvalidOperationException("Bu adda bir anahtar zaten var.");
+                if (await db.KeyExistsAsync(key)) throw new InvalidOperationException(Msg.T("Bu adda bir anahtar zaten var.", "A key with this name already exists."));
                 switch (r.Type)
                 {
                     case "string": await db.StringSetAsync(key, Value(r.Value)); break;
@@ -347,7 +347,7 @@ public sealed class RedisProvider
                 var index = r.Index ?? 0;
                 // Arada liste değiştiyse yanlış öğeye dokunulmasın
                 if (r.OldValue != null && await db.ListGetByIndexAsync(key, index) != Value(r.OldValue))
-                    throw new InvalidOperationException("Liste bu arada değişmiş; yenileyip tekrar deneyin.");
+                    throw new InvalidOperationException(Msg.T("Liste bu arada değişmiş; yenileyip tekrar deneyin.", "The list changed meanwhile; refresh and try again."));
                 if (r.Op == "lset") await db.ListSetByIndexAsync(key, index, Value(r.Value));
                 else
                 {
@@ -374,11 +374,11 @@ public sealed class RedisProvider
                 else await db.KeyPersistAsync(key);
                 break;
             case "rename":
-                if (!await db.KeyRenameAsync(key, Key(r.NewKey ?? throw new InvalidOperationException("Yeni ad boş.")), When.NotExists))
-                    throw new InvalidOperationException("Bu adda bir anahtar zaten var.");
+                if (!await db.KeyRenameAsync(key, Key(r.NewKey ?? throw new InvalidOperationException(Msg.T("Yeni ad boş.", "The new name is empty."))), When.NotExists))
+                    throw new InvalidOperationException(Msg.T("Bu adda bir anahtar zaten var.", "A key with this name already exists."));
                 break;
             case "delete": await db.KeyDeleteAsync(key); break;
-            default: throw new InvalidOperationException($"Bilinmeyen işlem: {r.Op}");
+            default: throw new InvalidOperationException(Msg.T($"Bilinmeyen işlem: {r.Op}", $"Unknown operation: {r.Op}"));
         }
     }
 
@@ -388,7 +388,7 @@ public sealed class RedisProvider
         try
         {
             var args = Split(line);
-            if (args.Count == 0) throw new InvalidOperationException("Komut boş.");
+            if (args.Count == 0) throw new InvalidOperationException(Msg.T("Komut boş.", "The command is empty."));
             var name = args[0].ToUpperInvariant();
             if (name is "SUBSCRIBE" or "PSUBSCRIBE" or "SSUBSCRIBE" or "MONITOR" or "BLPOP" or "BRPOP" or "BLMOVE" or "BZPOPMIN" or "BZPOPMAX" or "MULTI" or "EXEC" or "SELECT" or "AUTH" or "SHUTDOWN")
                 throw new InvalidOperationException($"{name} konsolda desteklenmiyor.");
@@ -431,7 +431,7 @@ public sealed class RedisProvider
             }
             else { current.Append(c); started = true; }
         }
-        if (quote != '\0') throw new InvalidOperationException("Kapanmamış tırnak.");
+        if (quote != '\0') throw new InvalidOperationException(Msg.T("Kapanmamış tırnak.", "Unclosed quote."));
         if (started) args.Add(current.ToString());
         return args;
     }
@@ -442,7 +442,7 @@ public sealed class RedisProvider
         else if (reply.Resp2Type == ResultType.Array)
         {
             var items = (RedisResult[])reply!;
-            if (items.Length == 0) output.AppendLine("(boş dizi)");
+            if (items.Length == 0) output.AppendLine(Msg.T("(boş dizi)", "(empty array)"));
             for (var i = 0; i < items.Length && output.Length < 500_000; i++)
             {
                 var label = $"{i + 1}) ";

@@ -547,7 +547,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
             };
             conn.InfoMessage += info;
             lease.OnRelease(() => conn.InfoMessage -= info);
-            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.");
+            if (lease.Renewed) result.Messages.Add(Msg.T("Bağlantı yenilendi: açık işlem ve geçici tablolar kayboldu.", "Connection renewed: the open transaction and temporary tables were lost."));
 
             await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = 0 };
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
@@ -567,8 +567,8 @@ public sealed class SqlServerProvider : IDatabaseProvider
             sw.Stop();
             result.ElapsedMs = sw.ElapsedMilliseconds;
             result.Messages.Add(result.Columns.Count > 0
-                ? $"{result.RowCount:N0} satır döndü ({result.ElapsedMs} ms){(result.Truncated ? " — limit uygulandı" : "")}"
-                : $"Komut başarıyla çalıştırıldı ({result.ElapsedMs} ms){(result.AffectedRows >= 0 ? $" • {result.AffectedRows:N0} satır etkilendi" : "")}");
+                ? Msg.Rows(result.RowCount, result.ElapsedMs, result.Truncated)
+                : Msg.Done(result.ElapsedMs, result.AffectedRows));
             return result;
         }
         catch (OperationCanceledException)
@@ -580,7 +580,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
                 Ok = false,
                 Cancelled = true,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Error = "Sorgu kullanıcı tarafından iptal edildi.",
+                Error = Msg.T("Sorgu kullanıcı tarafından iptal edildi.", "The query was cancelled by the user."),
             };
         }
         catch (SqlException sqlEx)
@@ -594,7 +594,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
                     Ok = false,
                     Cancelled = true,
                     ElapsedMs = sw.ElapsedMilliseconds,
-                    Error = "Sorgu iptal edildi.",
+                    Error = Msg.T("Sorgu iptal edildi.", "Query cancelled."),
                 };
             }
             return new QueryResult
@@ -668,7 +668,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
                 Rows = rows,
                 RowCount = rows.Count,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Messages = [$"Tahmini plan alındı ({sw.ElapsedMilliseconds} ms). Sorgu çalıştırılmadı."],
+                Messages = [Msg.T($"Tahmini plan alındı ({sw.ElapsedMilliseconds} ms). Sorgu çalıştırılmadı.", $"Estimated plan retrieved ({sw.ElapsedMilliseconds} ms). The query was not run.")],
             };
         }
         catch (Exception ex)
@@ -680,7 +680,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
                 Ok = false,
                 Cancelled = ct.IsCancellationRequested,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Error = ct.IsCancellationRequested ? "Sorgu iptal edildi." : ex.Message,
+                Error = ct.IsCancellationRequested ? Msg.T("Sorgu iptal edildi.", "Query cancelled.") : ex.Message,
             };
         }
     }

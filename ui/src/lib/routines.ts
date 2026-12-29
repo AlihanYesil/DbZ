@@ -2,6 +2,7 @@
 // kodu oku, düzenlenecek betiği hazırla, sil, yeniden adlandır, çoğalt, parametreyle çağır.
 import { CellValue, DbEngine, DbObjectInfo } from '../types/db'
 import { quoteIdent, sqlString } from './utils.ts'
+import { L } from '../i18n'
 
 export type ObjectRef = Pick<DbObjectInfo, 'kind' | 'schema' | 'name' | 'table'> & { engine: DbEngine }
 export type Query = (sql: string) => Promise<CellValue[][]>
@@ -83,7 +84,7 @@ export async function definitions(query: Query, ref: ObjectRef): Promise<string[
   }
 
   const list = found.map((s) => s.trim()).filter(Boolean)
-  if (list.length === 0) throw new Error('Kod okunamadı (şifrelenmiş olabilir ya da yetki yok)')
+  if (list.length === 0) throw new Error(L('Kod okunamadı (şifrelenmiş olabilir ya da yetki yok)'))
   return list
 }
 
@@ -135,7 +136,7 @@ export function renameDefinition(ref: ObjectRef, definition: string, newName: st
   const masked = mask(sql)
   const start = masked.search(/\bCREATE\b/i)
   const header = start < 0 ? null : HEADER.exec(masked.slice(start))
-  if (!header) throw new Error('Tanımda nesne adı bulunamadı')
+  if (!header) throw new Error(L('Tanımda nesne adı bulunamadı'))
   const at = start + header.index + header[1].length + header[2].length
   // PostgreSQL trigger adı şema almaz
   const target = engine === 'postgres' && kind === 'trigger' ? quoteIdent(newName, engine) : qualified(engine, schema, newName)
@@ -327,7 +328,7 @@ export function callSql(ref: ObjectRef, sig: Signature, values: ParamValue[]): s
     .map((p) => `${quoteIdent(p.name, engine)} => ${p.mode === 'in' ? lit(p) : `"v_${p.name}"`}`)
     .join(', ')
   const invoke = `${full}${args ? `(${args})` : ''}`
-  const body = kind === 'function' ? `  DBMS_OUTPUT.PUT_LINE('sonuç = ' || ${invoke});\n` : `  ${invoke};\n`
+  const body = kind === 'function' ? L('  DBMS_OUTPUT.PUT_LINE(\'sonuç = \' || {0});\n', invoke) : `  ${invoke};\n`
   const print = outs.map((p) => `  DBMS_OUTPUT.PUT_LINE(${sqlString(`${p.name} = `, engine)} || "v_${p.name}");\n`).join('')
   return `${declare ? `DECLARE\n${declare}` : ''}BEGIN\n${body}${print}END;`
 }

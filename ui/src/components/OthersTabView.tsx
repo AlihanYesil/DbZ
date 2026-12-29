@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ListTree, Loader2, RefreshCw, Zap } from 'lucide-react'
 import { CellValue, ConnectionProfile, DbEngine, DbObjectInfo } from '../types/db'
 import { dbQuery } from '../lib/dbQuery'
+import { L } from '../i18n'
 
 // "Diğer": seçili şemanın trigger ve index'leri
 
@@ -67,10 +68,10 @@ export function OthersTabView({
             className="px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
             style={{ color: 'var(--accent)' }}
           >
-            + Yeni Trigger
+            {L('+ Yeni Trigger')}
           </button>
         )}
-        <button type="button" title="Yenile" onClick={() => void load()} className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]">
+        <button type="button" title={L('Yenile')} onClick={() => void load()} className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]">
           <RefreshCw size={13} />
         </button>
         <span className="ml-2 text-[11.5px] font-mono-sql" style={{ color: 'var(--text-dim)' }}>
@@ -78,7 +79,7 @@ export function OthersTabView({
           {rows ? ` • ${rows.length}` : ''}
         </span>
         <span className="ml-auto text-[11px]" style={{ color: 'var(--text-dim)' }}>
-          Çift tıkla: {kind === 'trigger' ? 'kodunu aç • sağ tık: menü' : 'tablonun yapısını aç'}
+          {L('Çift tıkla:')} {kind === 'trigger' ? L('kodunu aç • sağ tık: menü') : L('tablonun yapısını aç')}
         </span>
       </div>
 
@@ -86,9 +87,9 @@ export function OthersTabView({
         <table className="w-full text-[12px] border-collapse">
           <thead className="sticky top-0" style={{ background: 'var(--bg-elevated)' }}>
             <tr className="text-left">
-              <th className="px-3 py-2 w-[300px]">Ad</th>
-              <th className="px-3 py-2 w-[220px]">Tablo</th>
-              <th className="px-3 py-2">{kind === 'trigger' ? 'Durum' : 'Sütunlar'}</th>
+              <th className="px-3 py-2 w-[300px]">{L('Ad')}</th>
+              <th className="px-3 py-2 w-[220px]">{L('Tablo')}</th>
+              <th className="px-3 py-2">{kind === 'trigger' ? L('Durum') : L('Sütunlar')}</th>
             </tr>
           </thead>
           <tbody>
@@ -119,7 +120,7 @@ export function OthersTabView({
         {error && <div className="px-4 py-6 text-[12px]" style={{ color: 'var(--err)' }}>{error}</div>}
         {rows?.length === 0 && (
           <div className="px-4 py-6 text-[12px]" style={{ color: 'var(--text-dim)' }}>
-            Bu şemada {kind === 'trigger' ? 'trigger' : 'index'} yok
+            {L('Bu şemada')} {kind === 'trigger' ? 'trigger' : 'index'} {L('yok')}
           </div>
         )}
       </div>

@@ -35,11 +35,13 @@ import {
   FilterColumnMeta,
   buildWhereFromRules,
 } from './FilterSortPanel'
+import { parseWhere } from '../lib/whereParse'
 import { valueProblem } from '../lib/values'
 import { ExcelExportModal } from './ExcelExportModal'
 import { KeyEditor } from './KeyEditor'
 import { RecordBar } from './RecordBar'
 import { RecordForm } from './RecordForm'
+import { L, locale } from '../i18n'
 
 interface TableTabViewProps {
   connection: ConnectionProfile
@@ -133,7 +135,7 @@ export function TableTabView({
       })
       setStructure(s)
     } catch (e) {
-      onToast('error', 'Tablo yapısı alınamadı', (e as Error).message)
+      onToast('error', L('Tablo yapısı alınamadı'), (e as Error).message)
     } finally {
       setLoadingStruct(false)
     }
@@ -175,7 +177,7 @@ export function TableTabView({
       setLoaded({
         page,
         size: pageSize,
-        time: new Date().toLocaleTimeString('tr-TR'),
+        time: new Date().toLocaleTimeString(locale),
         sql:
           connection.engine === 'mongodb' ? mongoFind(table, appliedFilter, sorts, skip, pageSize) :
           `SELECT ${top ? `TOP ${pageSize} ` : ''}* FROM ${q(schema)}.${q(table)}` +
@@ -188,7 +190,7 @@ export function TableTabView({
       setPendingDeletes(new Set())
       setPendingInserts([])
     } catch (e) {
-      if (requestRef.current === requestId) onToast('error', 'Veri alınamadı', (e as Error).message)
+      if (requestRef.current === requestId) onToast('error', L('Veri alınamadı'), (e as Error).message)
     } finally {
       if (requestRef.current === requestId) setLoading(false)
     }
@@ -254,8 +256,8 @@ export function TableTabView({
     const rows = [
       ...Object.entries(pendingUpdates)
         .filter(([idx]) => !pendingDeletes.has(Number(idx)))
-        .map(([idx, values]) => ({ label: `Satır ${(page - 1) * pageSize + Number(idx) + 1}`, values })),
-      ...pendingInserts.map((values, i) => ({ label: `Yeni satır ${i + 1}`, values })),
+        .map(([idx, values]) => ({ label: L('Satır {0}', (page - 1) * pageSize + Number(idx) + 1), values })),
+      ...pendingInserts.map((values, i) => ({ label: L('Yeni satır {0}', i + 1), values })),
     ]
     return rows.flatMap(({ label, values }) =>
       Object.entries(values).flatMap(([name, v]) => {
@@ -270,9 +272,9 @@ export function TableTabView({
     if (changeCount === 0) return
     const problems = findProblems()
     if (problems.length > 0) {
-      const text = problems.slice(0, 5).join('\n') + (problems.length > 5 ? `\n… ve ${problems.length - 5} hata daha` : '')
+      const text = problems.slice(0, 5).join('\n') + (problems.length > 5 ? L('\n… ve {0} hata daha', problems.length - 5) : '')
       setSaveError(text)
-      onToast('error', 'Değişiklikler kaydedilemedi', problems[0])
+      onToast('error', L('Değişiklikler kaydedilemedi'), problems[0])
       return
     }
     setSaveError(null)
@@ -288,20 +290,20 @@ export function TableTabView({
         return
       }
       if (!res.ok) {
-        setSaveError(res.error ?? 'Bilinmeyen hata')
-        onToast('error', 'Değişiklikler kaydedilemedi', res.error ?? undefined)
+        setSaveError(res.error ?? L('Bilinmeyen hata'))
+        onToast('error', L('Değişiklikler kaydedilemedi'), res.error ?? undefined)
       } else {
         onToast(
           'success',
-          'Değişiklikler kaydedildi',
+          L('Değişiklikler kaydedildi'),
           // res.inserted vb. trigger'ların yazdığı satırları da sayar; kullanıcıya gönderilen satır sayısı gösterilir
-          `${payload.inserts.length} eklendi, ${payload.updates.length} güncellendi, ${payload.deletes.length} silindi (${res.elapsedMs} ms)`
+          L('{0} eklendi, {1} güncellendi, {2} silindi ({3} ms)', payload.inserts.length, payload.updates.length, payload.deletes.length, res.elapsedMs)
         )
         await loadData()
       }
     } catch (e) {
       setSaveError((e as Error).message)
-      onToast('error', 'Kayıt hatası', (e as Error).message)
+      onToast('error', L('Kayıt hatası'), (e as Error).message)
     } finally {
       setSaving(false)
     }
@@ -313,7 +315,7 @@ export function TableTabView({
     requestRef.current = null
     setLoading(false)
     void rpc('query.cancel', { requestId }).catch(() => {})
-    onToast('info', 'Sorgu durduruldu')
+    onToast('info', L('Sorgu durduruldu'))
   }
 
   // Ctrl+S: görünen tablo sekmesindeki bekleyen değişiklikleri kaydet
@@ -369,7 +371,7 @@ export function TableTabView({
       if (e.key !== 'Escape' || blocked || e.defaultPrevented) return
       if (!rootRef.current?.offsetParent || escRef.current.changeCount === 0) return
       discardChanges()
-      onToast('info', 'Bekleyen değişiklikler geri alındı')
+      onToast('info', L('Bekleyen değişiklikler geri alındı'))
     }
     window.addEventListener('keydown', before, true)
     window.addEventListener('keydown', after)
@@ -415,6 +417,7 @@ export function TableTabView({
     setFilterRules([])
     setSortRules([])
     setFilterDraft('')
+    setRawFilterMode(false)
     setAppliedFilter('')
     setAppliedSorts([])
     setOrderBy(null)
@@ -455,10 +458,11 @@ export function TableTabView({
       value2: '',
     }
     // VEYA'lı kurallara eklemek anlamı değiştirirdi: o durumda koşul metin olarak parantezlenir
-    const simple = !rawFilterMode && !filterRules.some((r) => r.enabled && r.logic === 'OR')
+    const simple = (!rawFilterMode || parseWhere(filterDraft, filterColumns, connection.engine) !== null) && !filterRules.some((r) => r.enabled && r.logic === 'OR')
     if (simple) {
       const next = [...filterRules, rule]
       setFilterRules(next)
+      setRawFilterMode(false)
       setAppliedFilter(buildWhereFromRules(next, filterColumns, connection.engine))
     } else {
       const condition = buildWhereFromRules([rule], filterColumns, connection.engine)
@@ -483,7 +487,7 @@ export function TableTabView({
       else copy[rowIdx] = nextRow
       return copy
     })
-    onToast('info', 'Hücre eski değerine geri alındı')
+    onToast('info', L('Hücre eski değerine geri alındı'))
   }
 
   const handleRevertInsertCell = (insertIdx: number, colName: string) => {
@@ -528,8 +532,8 @@ export function TableTabView({
       fullValues: true,
       requestId: `xl_${Date.now()}`,
     })
-    if (!res.ok) throw new Error(res.error || 'Sorgu başarısız')
-    if (res.truncated) throw new Error('Sonuç kesildi; tüm kayıtlar alınamadı. Filtre uygulayıp tekrar deneyin.')
+    if (!res.ok) throw new Error(res.error || L('Sorgu başarısız'))
+    if (res.truncated) throw new Error(L('Sonuç kesildi; tüm kayıtlar alınamadı. Filtre uygulayıp tekrar deneyin.'))
     return res
   }
 
@@ -556,10 +560,10 @@ export function TableTabView({
         : toInsertSql(connection.engine, schema, table, data.columns, data.rows)
     const filter =
       kind === 'csv'
-        ? 'CSV Dosyası (*.csv)|*.csv'
+        ? L('CSV Dosyası (*.csv)|*.csv')
         : kind === 'json'
-        ? 'JSON Dosyası (*.json)|*.json'
-        : 'SQL Dosyası (*.sql)|*.sql'
+        ? L('JSON Dosyası (*.json)|*.json')
+        : L('SQL Dosyası (*.sql)|*.sql')
     const res = await rpc<{ ok: boolean }>('file.save', {
       filename: `${table}.${kind}`,
       content,
@@ -640,23 +644,23 @@ export function TableTabView({
   const nav =
     view === 'form'
       ? {
-          first: { title: 'İlk kayıt', disabled: formAt <= 0, run: () => setFormIndex(0) },
-          prev: { title: 'Önceki kayıt', disabled: formAt <= 0, run: () => setFormIndex(formAt - 1) },
-          next: { title: 'Sonraki kayıt', disabled: formAt >= recordCount - 1, run: () => setFormIndex(formAt + 1) },
-          last: { title: 'Son kayıt', disabled: formAt >= recordCount - 1, run: () => setFormIndex(recordCount - 1) },
+          first: { title: L('İlk kayıt'), disabled: formAt <= 0, run: () => setFormIndex(0) },
+          prev: { title: L('Önceki kayıt'), disabled: formAt <= 0, run: () => setFormIndex(formAt - 1) },
+          next: { title: L('Sonraki kayıt'), disabled: formAt >= recordCount - 1, run: () => setFormIndex(formAt + 1) },
+          last: { title: L('Son kayıt'), disabled: formAt >= recordCount - 1, run: () => setFormIndex(recordCount - 1) },
         }
       : {
-          first: { title: 'İlk sayfa', disabled: page <= 1, run: () => guard(() => setPage(1)) },
-          prev: { title: 'Önceki sayfa', disabled: page <= 1, run: () => guard(() => setPage(page - 1)) },
-          next: { title: 'Sonraki sayfa', disabled: lastPageReached, run: () => guard(() => setPage(page + 1)) },
-          last: { title: 'Son sayfa', disabled: !totalPages || page >= totalPages, run: () => totalPages && guard(() => setPage(totalPages)) },
+          first: { title: L('İlk sayfa'), disabled: page <= 1, run: () => guard(() => setPage(1)) },
+          prev: { title: L('Önceki sayfa'), disabled: page <= 1, run: () => guard(() => setPage(page - 1)) },
+          next: { title: L('Sonraki sayfa'), disabled: lastPageReached, run: () => guard(() => setPage(page + 1)) },
+          last: { title: L('Son sayfa'), disabled: !totalPages || page >= totalPages, run: () => totalPages && guard(() => setPage(totalPages)) },
         }
 
   const recordText = !currentRecord
-    ? `${rowCount.toLocaleString('tr-TR')} kayıt (sayfa ${loaded?.page ?? page})`
+    ? L('{0} kayıt (sayfa {1})', rowCount.toLocaleString(locale), loaded?.page ?? page)
     : currentRecord.isInsert
-    ? `Yeni satır ${currentRecord.row + 1}`
-    : `Kayıt ${currentRecord.row + 1} / ${rowCount} (sayfa ${loaded?.page ?? page})`
+    ? L('Yeni satır {0}', currentRecord.row + 1)
+    : L('Kayıt {0} / {1} (sayfa {2})', currentRecord.row + 1, rowCount, loaded?.page ?? page)
 
   const formRecord =
     view !== 'form' || !data || !currentRecord
@@ -676,8 +680,8 @@ export function TableTabView({
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border)' }}
       >
         <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-          <TabPill active={subTab === 'data'} onClick={() => setSubTab('data')} icon={<Table2 size={13} />} label="Veri" />
-          <TabPill active={subTab === 'structure'} onClick={() => setSubTab('structure')} icon={<Layers size={13} />} label="Yapı" />
+          <TabPill active={subTab === 'data'} onClick={() => setSubTab('data')} icon={<Table2 size={13} />} label={L('Veri')} />
+          <TabPill active={subTab === 'structure'} onClick={() => setSubTab('structure')} icon={<Layers size={13} />} label={L('Yapı')} />
           <TabPill active={subTab === 'ddl'} onClick={() => setSubTab('ddl')} icon={<Code2 size={13} />} label="DDL" />
           <div className="h-4 w-px mx-1.5 shrink-0" style={{ background: 'var(--border)' }} />
           <span className="text-[11.5px] font-mono-sql truncate" style={{ color: 'var(--text-muted)' }}>
@@ -704,7 +708,7 @@ export function TableTabView({
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium hover:bg-[var(--bg-hover)]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              <Download size={12.5} /> Dışa Aktar
+              <Download size={12.5} /> {L('Dışa Aktar')}
             </button>
             {showExport && (
               <div
@@ -712,10 +716,10 @@ export function TableTabView({
                 style={{ background: 'var(--bg-elevated)', boxShadow: 'var(--shadow-md)' }}
                 onClick={(e) => e.stopPropagation()}
               >
-                <button type="button" onClick={() => { setShowExport(false); setShowExcel(true) }} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">Excel'e aktar (.xlsx)…</button>
-                <button type="button" onClick={() => handleExport('csv')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">CSV olarak kaydet</button>
-                <button type="button" onClick={() => handleExport('json')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">JSON olarak kaydet</button>
-                <button type="button" hidden={connection.engine === 'mongodb'} onClick={() => handleExport('sql')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">INSERT SQL kaydet</button>
+                <button type="button" onClick={() => { setShowExport(false); setShowExcel(true) }} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">{L('Excel\'e aktar (.xlsx)…')}</button>
+                <button type="button" onClick={() => handleExport('csv')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">{L('CSV olarak kaydet')}</button>
+                <button type="button" onClick={() => handleExport('json')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">{L('JSON olarak kaydet')}</button>
+                <button type="button" hidden={connection.engine === 'mongodb'} onClick={() => handleExport('sql')} className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">{L('INSERT SQL kaydet')}</button>
               </div>
             )}
           </div>
@@ -724,7 +728,7 @@ export function TableTabView({
             onClick={() => (subTab === 'data' ? loadData() : loadStructure())}
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]"
             style={{ color: 'var(--text-secondary)' }}
-            title="Yenile"
+            title={L('Yenile')}
           >
             <RefreshCw size={13.5} className={loading || loadingStruct ? 'animate-spin' : ''} />
           </button>
@@ -739,7 +743,7 @@ export function TableTabView({
             open={filterPanelOpen}
             onToggleOpen={() => setFilterPanelOpen((v) => !v)}
             rawMode={rawFilterMode}
-            onToggleRawMode={() => setRawFilterMode((v) => !v)}
+            onRawModeChange={setRawFilterMode}
             engine={connection.engine}
             columns={filterColumns}
             filters={filterRules}
@@ -764,14 +768,14 @@ export function TableTabView({
               style={{ color: 'var(--text-secondary)' }}
               title="Ctrl+H"
             >
-              Bul / Değiştir
+              {L('Bul / Değiştir')}
             </button>
             <div className="relative">
               <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-dim)' }} />
               <input
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
-                placeholder="Yüklenen sayfada hızlı ara..."
+                placeholder={L('Yüklenen sayfada hızlı ara...')}
                 className="pl-7 pr-2.5 py-1 w-[210px] rounded-lg text-[11.5px] outline-none border focus:border-[var(--accent)]"
                 style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text)' }}
               />
@@ -785,8 +789,8 @@ export function TableTabView({
               style={{ background: 'rgba(245, 158, 11, 0.12)', borderColor: 'rgba(245, 158, 11, 0.25)' }}
             >
               <span className="text-[12px] font-medium" style={{ color: 'var(--warn)' }}>
-                {changeCount} kaydedilmemiş değişiklik bekliyor
-                {pkCols.length === 0 && ' • (Primary key olmadığı için tüm sütunlar eşleştirilecek)'}
+                {changeCount} {L('kaydedilmemiş değişiklik bekliyor')}
+                {pkCols.length === 0 && L(' • (Primary key olmadığı için tüm sütunlar eşleştirilecek)')}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -795,7 +799,7 @@ export function TableTabView({
                   className="px-2.5 py-1 rounded-lg text-[11.5px] font-medium hover:bg-[var(--bg-hover)]"
                   style={{ color: 'var(--text)' }}
                 >
-                  SQL Önizle
+                  {L('SQL Önizle')}
                 </button>
                 <button
                   type="button"
@@ -803,7 +807,7 @@ export function TableTabView({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium hover:bg-[var(--bg-hover)]"
                   style={{ color: 'var(--text-secondary)' }}
                 >
-                  <RotateCcw size={12} /> Geri Al
+                  <RotateCcw size={12} /> {L('Geri Al')}
                   <span className="text-[10px] opacity-70 font-mono-sql">Esc</span>
                 </button>
                 <button
@@ -813,7 +817,7 @@ export function TableTabView({
                   className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11.5px] font-semibold text-white"
                   style={{ background: 'var(--ok)' }}
                 >
-                  {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Kaydet
+                  {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} {L('Kaydet')}
                   <span className="text-[10px] opacity-80 font-mono-sql">Ctrl+S</span>
                 </button>
               </div>
@@ -827,7 +831,7 @@ export function TableTabView({
               style={{ background: 'var(--err-soft)', color: 'var(--err)', borderColor: 'rgba(239,68,68,0.3)' }}
             >
               <span className="whitespace-pre-line break-words min-w-0">{saveError}</span>
-              <button type="button" onClick={() => setSaveError(null)} className="shrink-0 p-0.5" title="Kapat">
+              <button type="button" onClick={() => setSaveError(null)} className="shrink-0 p-0.5" title={L('Kapat')}>
                 <X size={13} />
               </button>
             </div>
@@ -858,13 +862,13 @@ export function TableTabView({
             )}
             {loading && !data ? (
               <div className="flex items-center justify-center h-full gap-2" style={{ color: 'var(--text-muted)' }}>
-                <Loader2 size={18} className="animate-spin" /> Veriler yükleniyor…
+                <Loader2 size={18} className="animate-spin" /> {L('Veriler yükleniyor…')}
               </div>
             ) : data && !data.ok ? (
               <div className="p-6">
                 <div className="p-4 rounded-xl border text-[12.5px] font-mono-sql" style={{ background: 'var(--err-soft)', borderColor: 'rgba(239,68,68,0.3)', color: 'var(--err)' }}>
                   <div className="font-sans font-semibold mb-1 flex items-center gap-1.5">
-                    <AlertTriangle size={15} /> Veri yüklenemedi
+                    <AlertTriangle size={15} /> {L('Veri yüklenemedi')}
                   </div>
                   {data.error}
                 </div>
@@ -953,8 +957,8 @@ export function TableTabView({
             onView={switchView}
             sql={loaded?.sql ?? ''}
             recordText={recordText}
-            countText={data?.totalCount != null ? `Toplam ${data.totalCount.toLocaleString('tr-TR')} satır` : ''}
-            refreshedText={loaded ? `Son yenileme ${loaded.time} (${data?.elapsedMs ?? 0} ms)` : ''}
+            countText={data?.totalCount != null ? L('Toplam {0} satır', data.totalCount.toLocaleString(locale)) : ''}
+            refreshedText={loaded ? L('Son yenileme {0} ({1} ms)', loaded.time, data?.elapsedMs ?? 0) : ''}
           />
         </>
       )}
@@ -964,29 +968,29 @@ export function TableTabView({
         <div className="flex-1 overflow-auto p-5 space-y-6">
           {loadingStruct && !structure ? (
             <div className="flex items-center justify-center h-40 gap-2" style={{ color: 'var(--text-muted)' }}>
-              <Loader2 size={18} className="animate-spin" /> Yapı yükleniyor…
+              <Loader2 size={18} className="animate-spin" /> {L('Yapı yükleniyor…')}
             </div>
           ) : structure ? (
             <>
               {/* Summary Stat Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <StatCard label="Tahmini Satır" value={formatNumber(structure.rowCount)} />
-                <StatCard label="Toplam Boyut" value={formatBytes(structure.totalSizeBytes)} />
-                <StatCard label="Sütun Sayısı" value={String(structure.columns.length)} />
-                <StatCard label="İndeks / FK" value={`${structure.indexes.length} / ${structure.foreignKeys.length}`} />
+                <StatCard label={L('Tahmini Satır')} value={formatNumber(structure.rowCount)} />
+                <StatCard label={L('Toplam Boyut')} value={formatBytes(structure.totalSizeBytes)} />
+                <StatCard label={L('Sütun Sayısı')} value={String(structure.columns.length)} />
+                <StatCard label={L('İndeks / FK')} value={`${structure.indexes.length} / ${structure.foreignKeys.length}`} />
               </div>
 
               {/* Columns Table */}
-              <SectionCard title="Sütunlar" count={structure.columns.length}>
+              <SectionCard title={L('Sütunlar')} count={structure.columns.length}>
                 <table className="w-full text-left border-collapse text-[12px]">
                   <thead>
                     <tr className="border-b" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
                       <th className="py-2 px-3 w-10">#</th>
-                      <th className="py-2 px-3">Ad</th>
-                      <th className="py-2 px-3">Veri Tipi</th>
+                      <th className="py-2 px-3">{L('Ad')}</th>
+                      <th className="py-2 px-3">{L('Veri Tipi')}</th>
                       <th className="py-2 px-3 w-24">Nullable</th>
-                      <th className="py-2 px-3">Varsayılan</th>
-                      <th className="py-2 px-3">Kısıt / İlişki</th>
+                      <th className="py-2 px-3">{L('Varsayılan')}</th>
+                      <th className="py-2 px-3">{L('Kısıt / İlişki')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1047,12 +1051,12 @@ export function TableTabView({
               type="button"
               onClick={() => {
                 navigator.clipboard?.writeText(structure?.ddl ?? '')
-                onToast('success', 'DDL panoya kopyalandı')
+                onToast('success', L('DDL panoya kopyalandı'))
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              <Copy size={13} /> Kopyala
+              <Copy size={13} /> {L('Kopyala')}
             </button>
             <button
               type="button"
@@ -1060,11 +1064,11 @@ export function TableTabView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white"
               style={{ background: 'var(--accent-solid)' }}
             >
-              <Code2 size={13} /> Editörde Aç
+              <Code2 size={13} /> {L('Editörde Aç')}
             </button>
           </div>
           <div className="flex-1 overflow-hidden">
-            <SqlEditor value={structure?.ddl ?? '-- DDL yükleniyor...'} engine={connection.engine} theme={theme} readOnly />
+            <SqlEditor value={structure?.ddl ?? L('-- DDL yükleniyor...')} engine={connection.engine} theme={theme} readOnly />
           </div>
         </div>
       )}
@@ -1072,10 +1076,10 @@ export function TableTabView({
       {confirmAction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade" style={{ background: 'rgba(3,6,12,0.72)' }} onClick={() => setConfirmAction(null)}>
           <div className="w-full max-w-[380px] rounded-2xl p-4 animate-pop" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="font-semibold text-[14px] mb-1">Emin misin?</div>
-            <div className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>{changeCount} kaydedilmemiş değişiklik silinecek.</div>
+            <div className="font-semibold text-[14px] mb-1">{L('Emin misin?')}</div>
+            <div className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>{changeCount} {L('kaydedilmemiş değişiklik silinecek.')}</div>
             <div className="flex justify-end gap-2 mt-4">
-              <button type="button" onClick={() => setConfirmAction(null)} className="px-3.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">Vazgeç</button>
+              <button type="button" onClick={() => setConfirmAction(null)} className="px-3.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">{L('Vazgeç')}</button>
               <button
                 type="button"
                 onClick={() => {
@@ -1086,7 +1090,7 @@ export function TableTabView({
                 className="px-4 py-1.5 rounded-lg text-[12px] font-semibold text-white"
                 style={{ background: 'var(--err)' }}
               >
-                Devam et
+                {L('Devam et')}
               </button>
             </div>
           </div>
@@ -1102,12 +1106,12 @@ export function TableTabView({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade" style={{ background: 'rgba(3,6,12,0.72)', backdropFilter: 'blur(6px)' }} onClick={() => setPreviewSql(null)}>
           <div className="w-full max-w-[640px] rounded-2xl overflow-hidden animate-pop" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
-              <span className="font-semibold text-[14px]">Uygulanacak SQL Önizlemesi</span>
+              <span className="font-semibold text-[14px]">{L('Uygulanacak SQL Önizlemesi')}</span>
               <button type="button" onClick={() => setPreviewSql(null)} className="p-1 rounded-lg hover:bg-[var(--bg-hover)]"><X size={15} /></button>
             </div>
             <div className="h-[280px]"><SqlEditor value={previewSql} engine={connection.engine} theme={theme} readOnly /></div>
             <div className="flex justify-end gap-2 px-4 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
-              <button type="button" onClick={() => setPreviewSql(null)} className="px-3.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">Kapat</button>
+              <button type="button" onClick={() => setPreviewSql(null)} className="px-3.5 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">{L('Kapat')}</button>
               <button
                 type="button"
                 onClick={() => {
@@ -1117,7 +1121,7 @@ export function TableTabView({
                 className="px-4 py-1.5 rounded-lg text-[12px] font-semibold text-white"
                 style={{ background: 'var(--ok)' }}
               >
-                Şimdi Uygula
+                {L('Şimdi Uygula')}
               </button>
             </div>
           </div>

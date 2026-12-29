@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { ConnectionProfile, SavedQuery } from '../types/db'
 import { EngineBadge } from './EngineBadge'
+import { L } from '../i18n'
 
 interface CommandPaletteProps {
   connections: ConnectionProfile[]
@@ -57,25 +58,25 @@ export function CommandPalette({
     const list: PaletteAction[] = [
       {
         id: 'act-new-conn',
-        group: 'Hızlı İşlemler',
-        label: 'Yeni Veritabanı Bağlantısı',
-        subtitle: 'PostgreSQL veya SQL Server ekle',
+        group: L('Hızlı İşlemler'),
+        label: L('Yeni Veritabanı Bağlantısı'),
+        subtitle: L('PostgreSQL veya SQL Server ekle'),
         icon: <Plus size={15} />,
         run: onNewConnection,
       },
       {
         id: 'act-history',
-        group: 'Hızlı İşlemler',
-        label: 'Sorgu Geçmişi & Kayıtlı Sorgular',
-        subtitle: 'Son çalıştırılan sorguları aç',
+        group: L('Hızlı İşlemler'),
+        label: L('Sorgu Geçmişi & Kayıtlı Sorgular'),
+        subtitle: L('Son çalıştırılan sorguları aç'),
         icon: <History size={15} />,
         run: onOpenHistory,
       },
       {
         id: 'act-theme',
-        group: 'Hızlı İşlemler',
-        label: theme === 'dark' ? 'Açık Temaya Geç' : 'Koyu Temaya Geç',
-        subtitle: 'Arayüz ve pencere başlık çubuğunu güncelle',
+        group: L('Hızlı İşlemler'),
+        label: theme === 'dark' ? L('Açık Temaya Geç') : L('Koyu Temaya Geç'),
+        subtitle: L('Arayüz ve pencere başlık çubuğunu güncelle'),
         icon: theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />,
         run: onToggleTheme,
       },
@@ -84,7 +85,7 @@ export function CommandPalette({
     for (const c of connections) {
       list.push({
         id: `conn-${c.id}`,
-        group: 'Bağlantılar',
+        group: L('Bağlantılar'),
         label: c.name,
         subtitle: `${c.host}:${c.port} / ${c.database}`,
         icon: <Server size={15} style={{ color: c.color }} />,
@@ -93,9 +94,9 @@ export function CommandPalette({
       })
       list.push({
         id: `q-${c.id}`,
-        group: 'Yeni SQL Sorgusu',
-        label: `${c.name} — Yeni Sorgu`,
-        subtitle: `${c.database} üzerinde SQL editörü aç`,
+        group: L('Yeni SQL Sorgusu'),
+        label: L('{0} — Yeni Sorgu', c.name),
+        subtitle: L('{0} üzerinde SQL editörü aç', c.database),
         icon: <FileCode2 size={15} style={{ color: 'var(--accent)' }} />,
         badge: <EngineBadge engine={c.engine} compact />,
         run: () => onOpenQuery(c),
@@ -107,7 +108,7 @@ export function CommandPalette({
       if (!target) continue
       list.push({
         id: `sq-${sq.id}`,
-        group: 'Kayıtlı Sorgular',
+        group: L('Kayıtlı Sorgular'),
         label: sq.name,
         subtitle: sq.sql.slice(0, 80).replace(/\s+/g, ' '),
         icon: <Bookmark size={15} style={{ color: 'var(--warn)' }} />,
@@ -162,7 +163,7 @@ export function CommandPalette({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKey}
-            placeholder="Bağlantı, sorgu veya komut ara..."
+            placeholder={L('Bağlantı, sorgu veya komut ara...')}
             className="flex-1 bg-transparent outline-none text-[14px]"
             style={{ color: 'var(--text)' }}
           />
@@ -174,7 +175,7 @@ export function CommandPalette({
         <div className="max-h-[380px] overflow-y-auto p-2 space-y-0.5">
           {actions.length === 0 ? (
             <div className="py-10 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
-              Eşleşen komut bulunamadı.
+              {L('Eşleşen komut bulunamadı.')}
             </div>
           ) : (
             actions.map((a, idx) => (

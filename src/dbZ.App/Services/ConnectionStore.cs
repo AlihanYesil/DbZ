@@ -204,9 +204,9 @@ public sealed class ConnectionStore
         {
             var list = LoadAllInternal();
             // ayrı bir nesne olmalı: listedeki kaydın kendisi değiştirilirse asıl bağlantı bozulur
-            var copy = LoadAllInternal().FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException("Bağlantı bulunamadı.");
+            var copy = LoadAllInternal().FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException(Msg.T("Bağlantı bulunamadı.", "Connection not found."));
             copy.Id = Guid.NewGuid().ToString("N");
-            copy.Name += " (kopya)";
+            copy.Name += Msg.T(" (kopya)", " (copy)");
             copy.CreatedAt = DateTimeOffset.UtcNow;
             copy.LastConnectedAt = null;
             list.Add(copy);

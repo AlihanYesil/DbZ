@@ -4,6 +4,7 @@ import { dbQuery } from './dbQuery'
 import { describeTable } from './tableDesign'
 import { createTableSql, indexSql } from './transfer'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 export const CARD_W = 240
 export const HEADER_H = 34
@@ -96,7 +97,7 @@ export function diagramSvg(diagram: SchemaDiagram, positions: Positions): { svg:
       const mark = c.isPrimaryKey ? 'PK' : c.isForeignKey ? 'FK' : ''
       return `<text x="${x + 10}" y="${ty}" font-size="9" fill="${c.isPrimaryKey ? '#d97706' : '#2563eb'}">${mark}</text><text x="${x + 30}" y="${ty}" font-weight="${c.isPrimaryKey ? 700 : 400}">${xml(cut(c.name, 20))}</text><text x="${x + CARD_W - 10}" y="${ty}" text-anchor="end" font-size="10" fill="#64748b">${xml(cut(c.dataType, 14))}</text>`
     })
-    const more = t.columns.length > MAX_ROWS ? `<text x="${x + 30}" y="${y + HEADER_H + 4 + MAX_ROWS * ROW_H + 15}" font-size="10" fill="#64748b">+${t.columns.length - MAX_ROWS} sütun daha</text>` : ''
+    const more = t.columns.length > MAX_ROWS ? L('<text x="{0}" y="{1}" font-size="10" fill="#64748b">+{2} sütun daha</text>', x + 30, y + HEADER_H + 4 + MAX_ROWS * ROW_H + 15, t.columns.length - MAX_ROWS) : ''
     return `<g><rect x="${x}" y="${y}" width="${CARD_W}" height="${h}" rx="10" fill="#ffffff" stroke="#cbd5e1"/><line x1="${x}" y1="${y + HEADER_H}" x2="${x + CARD_W}" y2="${y + HEADER_H}" stroke="#cbd5e1"/><text x="${x + 10}" y="${y + 22}" font-weight="700" font-size="12.5">${xml(cut(t.name, 28))}</text>${columns.join('')}${more}</g>`
   })
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Segoe UI, sans-serif" font-size="11" fill="#0f172a"><rect width="100%" height="100%" fill="#f8fafc"/>${lines.join('')}${cards.join('')}</svg>`
@@ -116,6 +117,6 @@ export async function svgToPng(svg: string, width: number, height: number): Prom
   ctx.scale(scale, scale)
   ctx.drawImage(image, 0, 0)
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
-  if (!blob) throw new Error('Resim oluşturulamadı (model çok büyük olabilir)')
+  if (!blob) throw new Error(L('Resim oluşturulamadı (model çok büyük olabilir)'))
   return new Uint8Array(await blob.arrayBuffer())
 }

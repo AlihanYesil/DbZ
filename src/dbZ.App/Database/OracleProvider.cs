@@ -247,7 +247,7 @@ public sealed class OracleProvider : IDatabaseProvider
         }
         catch (OracleException ex)
         {
-            structure.Ddl = $"-- DDL okunamadı: {ex.Message}"; // başka şema için SELECT_CATALOG_ROLE gerekir
+            structure.Ddl = Msg.T($"-- DDL okunamadı: {ex.Message}", $"-- Could not read DDL: {ex.Message}"); // başka şema için SELECT_CATALOG_ROLE gerekir
         }
 
         if (structure.Kind == "table")
@@ -345,7 +345,7 @@ public sealed class OracleProvider : IDatabaseProvider
         {
             await using var lease = await QuerySessions.LeaseAsync(async () => await OpenAsync(profile, ct), ct);
             var conn = (OracleConnection)lease.Connection;
-            if (lease.Renewed) result.Messages.Add("Bağlantı yenilendi: açık işlem kayboldu.");
+            if (lease.Renewed) result.Messages.Add(Msg.T("Bağlantı yenilendi: açık işlem kayboldu.", "Connection renewed: the open transaction was lost."));
             var text = Prepare(sql);
             // ODP.NET her komutu kendiliğinden onaylar; oturumda işlem açıkça başlatılır
             if (lease.Persistent)
@@ -364,7 +364,7 @@ public sealed class OracleProvider : IDatabaseProvider
                         lease.Transaction = null;
                     }
                     result.ElapsedMs = sw.ElapsedMilliseconds;
-                    result.Messages.Add(begin ? "İşlem başladı" : "İşlem bitti");
+                    result.Messages.Add(begin ? Msg.T("İşlem başladı", "Transaction started") : Msg.T("İşlem bitti", "Transaction ended"));
                     return result;
                 }
             }
@@ -402,19 +402,19 @@ public sealed class OracleProvider : IDatabaseProvider
                 var errors = await ReadAsync(conn, ct, "SELECT line, position, text FROM all_errors WHERE owner = NVL(:o, USER) AND name = :n AND attribute = 'ERROR' ORDER BY sequence",
                     ("o", created.Groups[2].Success ? created.Groups[2].Value.ToUpperInvariant() : null), ("n", created.Groups[3].Value.ToUpperInvariant()));
                 if (errors.Count > 0)
-                    throw new InvalidOperationException("Derleme hatası:\n" + string.Join("\n", errors.Select(e => $"satır {e[0]}, sütun {e[1]}: {e[2]}")));
+                    throw new InvalidOperationException(Msg.T("Derleme hatası:\n", "Compilation error:\n") + string.Join("\n", errors.Select(e => Msg.T($"satır {e[0]}, sütun {e[1]}: {e[2]}", $"line {e[0]}, column {e[1]}: {e[2]}"))));
             }
 
             result.ElapsedMs = sw.ElapsedMilliseconds;
             result.Messages.Add(result.Columns.Count > 0
-                ? $"{result.RowCount:N0} satır döndü ({result.ElapsedMs} ms){(result.Truncated ? " — limit uygulandı" : "")}"
-                : $"Komut başarıyla çalıştırıldı ({result.ElapsedMs} ms){(result.AffectedRows >= 0 ? $" • {result.AffectedRows:N0} satır etkilendi" : "")}");
+                ? Msg.Rows(result.RowCount, result.ElapsedMs, result.Truncated)
+                : Msg.Done(result.ElapsedMs, result.AffectedRows));
             return result;
         }
         catch (Exception ex)
         {
             var cancelled = ct.IsCancellationRequested;
-            return new QueryResult { RequestId = requestId, Ok = false, Cancelled = cancelled, ElapsedMs = sw.ElapsedMilliseconds, Error = cancelled ? "Sorgu iptal edildi." : ex.Message };
+            return new QueryResult { RequestId = requestId, Ok = false, Cancelled = cancelled, ElapsedMs = sw.ElapsedMilliseconds, Error = cancelled ? Msg.T("Sorgu iptal edildi.", "Query cancelled.") : ex.Message };
         }
     }
 

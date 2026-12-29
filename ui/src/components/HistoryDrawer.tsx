@@ -13,6 +13,7 @@ import {
 import { HistoryEntry, SavedQuery } from '../types/db'
 import { formatRelativeTime } from '../lib/utils'
 import { EngineBadge } from './EngineBadge'
+import { L } from '../i18n'
 
 interface HistoryDrawerProps {
   initialTab?: 'history' | 'saved'
@@ -73,7 +74,7 @@ export function HistoryDrawer({
                 color: tab === 'history' ? 'var(--accent)' : 'var(--text-muted)',
               }}
             >
-              <History size={13} /> Geçmiş ({history.length})
+              <History size={13} /> {L('Geçmiş (')}{history.length})
             </button>
             <button
               type="button"
@@ -84,7 +85,7 @@ export function HistoryDrawer({
                 color: tab === 'saved' ? 'var(--accent)' : 'var(--text-muted)',
               }}
             >
-              <Bookmark size={13} /> Kayıtlı ({savedQueries.length})
+              <Bookmark size={13} /> {L('Kayıtlı (')}{savedQueries.length})
             </button>
           </div>
           <div className="flex items-center gap-1">
@@ -92,7 +93,7 @@ export function HistoryDrawer({
               <button
                 type="button"
                 onClick={onClearHistory}
-                title="Geçmişi Temizle"
+                title={L('Geçmişi Temizle')}
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--err)' }}
               >
@@ -117,7 +118,7 @@ export function HistoryDrawer({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="SQL veya bağlantı içinde ara..."
+              placeholder={L('SQL veya bağlantı içinde ara...')}
               className="w-full pl-8 pr-3 py-1.5 rounded-lg text-[12px] outline-none border"
               style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text)' }}
             />
@@ -129,7 +130,7 @@ export function HistoryDrawer({
           {tab === 'history' ? (
             filteredHistory.length === 0 ? (
               <div className="py-16 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-                Henüz çalıştırılmış sorgu yok.
+                {L('Henüz çalıştırılmış sorgu yok.')}
               </div>
             ) : (
               filteredHistory.map((h) => (
@@ -164,11 +165,11 @@ export function HistoryDrawer({
                     <div className="flex items-center gap-2.5">
                       {h.ok ? (
                         <span className="inline-flex items-center gap-1" style={{ color: 'var(--ok)' }}>
-                          <CheckCircle2 size={11.5} /> {h.rowCount} satır
+                          <CheckCircle2 size={11.5} /> {h.rowCount} {L('satır')}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1" style={{ color: 'var(--err)' }}>
-                          <AlertCircle size={11.5} /> Hata
+                          <AlertCircle size={11.5} /> {L('Hata')}
                         </span>
                       )}
                       <span className="inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
@@ -176,7 +177,7 @@ export function HistoryDrawer({
                       </span>
                     </div>
                     <span className="inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity font-medium" style={{ color: 'var(--accent)' }}>
-                      <Play size={10.5} /> Editörde Aç
+                      <Play size={10.5} /> {L('Editörde Aç')}
                     </span>
                   </div>
                 </div>
@@ -184,7 +185,7 @@ export function HistoryDrawer({
             )
           ) : filteredSaved.length === 0 ? (
             <div className="py-16 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-              Henüz kayıtlı sorgu yok. SQL editöründe <strong>Kaydet</strong> ile ekleyebilirsiniz.
+              {L('Henüz kayıtlı sorgu yok. SQL editöründe')} <strong>{L('Kaydet')}</strong> {L('ile ekleyebilirsiniz.')}
             </div>
           ) : (
             filteredSaved.map((sq) => (

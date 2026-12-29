@@ -308,7 +308,7 @@ public sealed class MongoProvider : IDatabaseProvider
     /// <summary>"db.ad.find({..}).sort({..})" metnini koleksiyon adı ve çağrı zincirine ayırır.</summary>
     private static (string? Collection, List<Call> Calls) Parse(string text)
     {
-        const string help = "MongoDB sorgusu db.koleksiyon.find({...}) biçiminde olmalı (ya da { komut: 1 }).";
+        var help = Msg.T("MongoDB sorgusu db.koleksiyon.find({...}) biçiminde olmalı (ya da { komut: 1 }).", "A MongoDB query must look like db.collection.find({...}) (or { command: 1 }).");
         var head = Regex.Match(text, """^db\s*(?:\.\s*getCollection\s*\(\s*(?:"([^"]*)"|'([^']*)')\s*\)|((?:\.\s*[\w$-]+(?![\w$-]|\s*\())+))?\s*""");
         if (!head.Success) throw new ArgumentException(help);
         var name = head.Groups[1].Success ? head.Groups[1].Value
@@ -336,7 +336,7 @@ public sealed class MongoProvider : IDatabaseProvider
                 else if (c == '(') depth++;
                 else if (c == ')') depth--;
             }
-            if (depth != 0) throw new ArgumentException("Parantez kapanmamış.");
+            if (depth != 0) throw new ArgumentException(Msg.T("Parantez kapanmamış.", "Unclosed bracket."));
             var args = text[start..(j - 1)];
             calls.Add(new Call(m.Groups[1].Value, string.IsNullOrWhiteSpace(args) ? [] : BsonSerializer.Deserialize<BsonArray>($"[{args}]")));
             i = j;
@@ -351,7 +351,7 @@ public sealed class MongoProvider : IDatabaseProvider
     private static BsonDocument Required(Call call, int index) =>
         call.Args.Count > index && call.Args[index].IsBsonDocument
             ? call.Args[index].AsBsonDocument
-            : throw new ArgumentException($"{call.Name}: {index + 1}. parametre {{ }} biçiminde olmalı.");
+            : throw new ArgumentException(Msg.T($"{call.Name}: {index + 1}. parametre {{ }} biçiminde olmalı.", $"{call.Name}: parameter {index + 1} must be in {{ }} form."));
 
     public async Task<QueryResult> ExecuteQueryAsync(ConnectionProfile profile, string database, string sql, int maxRows, string requestId, CancellationToken ct)
     {
@@ -403,11 +403,11 @@ public sealed class MongoProvider : IDatabaseProvider
                             break;
                         case "createCollection":
                             await db.CreateCollectionAsync(call.Args[0].AsString, cancellationToken: ct);
-                            Done(0, "Koleksiyon oluşturuldu.");
+                            Done(0, Msg.T("Koleksiyon oluşturuldu.", "Collection created."));
                             break;
                         case "dropDatabase":
                             await db.Client.DropDatabaseAsync(database, ct);
-                            Done(0, "Veritabanı silindi.");
+                            Done(0, Msg.T("Veritabanı silindi.", "Database dropped."));
                             break;
                         default:
                             throw new NotSupportedException($"db.{call.Name}() desteklenmiyor. db.runCommand({{...}}) ile deneyin.");
@@ -484,13 +484,13 @@ public sealed class MongoProvider : IDatabaseProvider
                             var r = call.Name == "updateOne"
                                 ? await coll.UpdateOneAsync(filter, update, options, ct)
                                 : await coll.UpdateManyAsync(filter, update, options, ct);
-                            Done(r.ModifiedCount, $"{r.MatchedCount} belge eşleşti, {r.ModifiedCount} güncellendi.");
+                            Done(r.ModifiedCount, Msg.T($"{r.MatchedCount} belge eşleşti, {r.ModifiedCount} güncellendi.", $"{r.MatchedCount} documents matched, {r.ModifiedCount} updated."));
                             break;
                         }
                         case "replaceOne":
                         {
                             var r = await coll.ReplaceOneAsync(Required(call, 0), Required(call, 1), cancellationToken: ct);
-                            Done(r.ModifiedCount, $"{r.ModifiedCount} belge değiştirildi.");
+                            Done(r.ModifiedCount, Msg.T($"{r.ModifiedCount} belge değiştirildi.", $"{r.ModifiedCount} documents replaced."));
                             break;
                         }
                         case "deleteOne":
@@ -506,12 +506,12 @@ public sealed class MongoProvider : IDatabaseProvider
                             var options = Arg(call, 1);
                             var index = await coll.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(Required(call, 0),
                                 new CreateIndexOptions { Unique = options.GetValue("unique", false).ToBoolean(), Name = options.Contains("name") ? options["name"].AsString : null }), cancellationToken: ct);
-                            Done(0, $"İndeks oluşturuldu: {index}");
+                            Done(0, Msg.T($"İndeks oluşturuldu: {index}", $"Index created: {index}"));
                             break;
                         }
                         case "dropIndex":
                             await coll.Indexes.DropOneAsync(call.Args[0].AsString, ct);
-                            Done(0, "İndeks silindi.");
+                            Done(0, Msg.T("İndeks silindi.", "Index dropped."));
                             break;
                         case "getIndexes":
                         {
@@ -530,13 +530,13 @@ public sealed class MongoProvider : IDatabaseProvider
             }
 
             result.ElapsedMs = sw.ElapsedMilliseconds;
-            if (result.Columns.Count > 0) result.Messages.Add($"{result.RowCount:N0} belge döndü ({result.ElapsedMs} ms){(result.Truncated ? " — limit uygulandı" : "")}");
+            if (result.Columns.Count > 0) result.Messages.Add(Msg.T($"{result.RowCount:N0} belge döndü ({result.ElapsedMs} ms){(result.Truncated ? " — limit uygulandı" : "")}", $"{result.RowCount:N0} documents returned ({result.ElapsedMs} ms){(result.Truncated ? " — limit applied" : "")}"));
             return result;
         }
         catch (Exception ex)
         {
             var cancelled = ct.IsCancellationRequested;
-            return new QueryResult { RequestId = requestId, Ok = false, Cancelled = cancelled, ElapsedMs = sw.ElapsedMilliseconds, Error = cancelled ? "Sorgu iptal edildi." : ex.Message };
+            return new QueryResult { RequestId = requestId, Ok = false, Cancelled = cancelled, ElapsedMs = sw.ElapsedMilliseconds, Error = cancelled ? Msg.T("Sorgu iptal edildi.", "Query cancelled.") : ex.Message };
         }
     }
 
@@ -629,7 +629,7 @@ public sealed class MongoProvider : IDatabaseProvider
         {
             // işlem (transaction) yok: öncekiler uygulanmış olabilir
             var done = result.Inserted + result.Updated + result.Deleted;
-            return new DataChangesResult { Ok = false, ElapsedMs = sw.ElapsedMilliseconds, PreviewSql = preview.ToString(), Error = done > 0 ? $"{done} değişiklik uygulandıktan sonra hata: {ex.Message}" : ex.Message };
+            return new DataChangesResult { Ok = false, ElapsedMs = sw.ElapsedMilliseconds, PreviewSql = preview.ToString(), Error = done > 0 ? Msg.T($"{done} değişiklik uygulandıktan sonra hata: {ex.Message}", $"Error after applying {done} changes: {ex.Message}") : ex.Message };
         }
     }
 }

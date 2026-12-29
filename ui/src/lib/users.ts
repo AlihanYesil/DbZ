@@ -2,6 +2,7 @@
 import { DbEngine } from '../types/db'
 import { dbQuery } from './dbQuery'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 export interface DbUser {
   /** mssql: login adı (ya da yalnızca veritabanı kullanıcısı), pg: rol, mysql: kullanıcı */
@@ -40,27 +41,27 @@ export async function listUsers(t: UserTarget): Promise<DbUser[]> {
   if (t.engine === 'mssql') {
     const rows = await q(
       t,
-      `SELECT sp.name COLLATE DATABASE_DEFAULT, CASE sp.type WHEN 'S' THEN N'SQL login' WHEN 'U' THEN N'Windows kullanıcısı' ELSE N'Windows grubu' END,
+      `SELECT sp.name COLLATE DATABASE_DEFAULT, CASE sp.type WHEN 'S' THEN N'SQL login' WHEN 'U' THEN N'${L('Windows kullanıcısı')}' ELSE N'${L('Windows grubu')}' END,
          CAST(sp.is_disabled AS int), dp.name
        FROM sys.server_principals sp LEFT JOIN sys.database_principals dp ON dp.sid = sp.sid
        WHERE sp.type IN ('S','U','G') AND sp.name NOT LIKE '##%' AND sp.name NOT LIKE 'NT %'
        UNION ALL
-       SELECT dp.name COLLATE DATABASE_DEFAULT, N'yalnızca bu veritabanında', 0, dp.name FROM sys.database_principals dp
+       SELECT dp.name COLLATE DATABASE_DEFAULT, N'${L('yalnızca bu veritabanında')}', 0, dp.name FROM sys.database_principals dp
        WHERE dp.type IN ('S','U','G') AND dp.principal_id > 4 AND NOT EXISTS (SELECT 1 FROM sys.server_principals sp WHERE sp.sid = dp.sid)
        ORDER BY 1`
     )
     return rows.map((r) => ({
       name: text(r[0]),
-      info: text(r[1]) + (Number(r[2]) ? ' • devre dışı' : ''),
+      info: text(r[1]) + (Number(r[2]) ? L(' • devre dışı') : ''),
       dbUser: r[3] === null ? null : text(r[3]),
-      dbOnly: text(r[1]) === 'yalnızca bu veritabanında',
+      dbOnly: text(r[1]) === L('yalnızca bu veritabanında'),
     }))
   }
   if (t.engine === 'postgres') {
     const rows = await q(
       t,
-      `SELECT rolname, concat_ws(' • ', CASE WHEN rolcanlogin THEN 'giriş yapabilir' ELSE 'rol' END,
-         CASE WHEN rolsuper THEN 'superuser' END, CASE WHEN rolcreatedb THEN 'veritabanı açabilir' END)
+      `SELECT rolname, concat_ws(' • ', CASE WHEN rolcanlogin THEN '${L('giriş yapabilir')}' ELSE '${L('rol')}' END,
+         CASE WHEN rolsuper THEN 'superuser' END, CASE WHEN rolcreatedb THEN '${L('veritabanı açabilir')}' END)
        FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY rolname`
     )
     return rows.map((r) => ({ name: text(r[0]), info: text(r[1]) }))
@@ -71,9 +72,9 @@ export async function listUsers(t: UserTarget): Promise<DbUser[]> {
 
 // MySQL'de rol yerine seçili veritabanı üzerindeki yetki düzeyi verilir
 const MYSQL_LEVELS = [
-  { id: 'read', label: 'Okuma (SELECT)', privileges: 'SELECT' },
-  { id: 'write', label: 'Veri yazma (INSERT, UPDATE, DELETE)', privileges: 'INSERT, UPDATE, DELETE' },
-  { id: 'schema', label: 'Yapı değiştirme (CREATE, ALTER, DROP, INDEX)', privileges: 'CREATE, ALTER, DROP, INDEX' },
+  { id: 'read', label: L('Okuma (SELECT)'), privileges: 'SELECT' },
+  { id: 'write', label: L('Veri yazma (INSERT, UPDATE, DELETE)'), privileges: 'INSERT, UPDATE, DELETE' },
+  { id: 'schema', label: L('Yapı değiştirme (CREATE, ALTER, DROP, INDEX)'), privileges: 'CREATE, ALTER, DROP, INDEX' },
 ]
 
 export async function listRoles(t: UserTarget, user: DbUser): Promise<UserRole[]> {
@@ -86,14 +87,14 @@ export async function listRoles(t: UserTarget, user: DbUser): Promise<UserRole[]
          AND m.member_principal_id = DATABASE_PRINCIPAL_ID(${user.dbUser ? lit(t, user.dbUser) : 'NULL'})
        WHERE r.type = 'R' AND r.name <> 'public' ORDER BY r.is_fixed_role DESC, r.name`
     )
-    const roles = dbRoles.map((r) => ({ id: `db:${r[0]}`, label: text(r[0]), group: `Veritabanı rolleri (${t.database})`, member: Number(r[1]) === 1 }))
+    const roles = dbRoles.map((r) => ({ id: `db:${r[0]}`, label: text(r[0]), group: L('Veritabanı rolleri ({0})', t.database), member: Number(r[1]) === 1 }))
     if (user.dbOnly) return roles
     const server = await q(
       t,
       `SELECT r.name, CASE WHEN IS_SRVROLEMEMBER(r.name, ${lit(t, user.name)}) = 1 THEN 1 ELSE 0 END
        FROM sys.server_principals r WHERE r.type = 'R' AND r.name <> 'public' ORDER BY r.name`
     )
-    return [...roles, ...server.map((r) => ({ id: `srv:${r[0]}`, label: text(r[0]), group: 'Sunucu rolleri', member: Number(r[1]) === 1 }))]
+    return [...roles, ...server.map((r) => ({ id: `srv:${r[0]}`, label: text(r[0]), group: L('Sunucu rolleri'), member: Number(r[1]) === 1 }))]
   }
   if (t.engine === 'postgres') {
     const rows = await q(
@@ -102,7 +103,7 @@ export async function listRoles(t: UserTarget, user: DbUser): Promise<UserRole[]
          WHERE m.roleid = r.oid AND u.rolname = ${lit(t, user.name)}) THEN 1 ELSE 0 END
        FROM pg_roles r WHERE r.rolname <> ${lit(t, user.name)} ORDER BY r.rolname ~ '^pg_', r.rolname`
     )
-    return rows.map((r) => ({ id: text(r[0]), label: text(r[0]), group: 'Üyelikler', member: Number(r[1]) === 1 }))
+    return rows.map((r) => ({ id: text(r[0]), label: text(r[0]), group: L('Üyelikler'), member: Number(r[1]) === 1 }))
   }
   // veritabanı adı desen olarak yorumlanmasın diye kaçırılmış biçimi de aranır
   const pattern = t.database.replace(/[_%]/g, '\\$&')
@@ -116,7 +117,7 @@ export async function listRoles(t: UserTarget, user: DbUser): Promise<UserRole[]
   return MYSQL_LEVELS.map((l) => ({
     id: l.id,
     label: l.label,
-    group: `${t.database} veritabanındaki yetkiler`,
+    group: L('{0} veritabanındaki yetkiler', t.database),
     member: l.privileges.split(', ').every((p) => granted.has(p)),
   }))
 }

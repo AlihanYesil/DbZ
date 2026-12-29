@@ -39,7 +39,7 @@ public sealed class DebugService
     {
         if (p.Engine == "postgres") return await PgSession.PrepareAsync(p, database, schema, name, ct);
         if (p.Engine == "oracle") return await OraSession.PrepareAsync(p, schema, name, ct);
-        throw new InvalidOperationException("Adım adım hata ayıklama yalnızca PostgreSQL ve Oracle'da yapılabilir.");
+        throw new InvalidOperationException(Msg.T("Adım adım hata ayıklama yalnızca PostgreSQL ve Oracle'da yapılabilir.", "Step-by-step debugging is only available for PostgreSQL and Oracle."));
     }
 
     public async Task<DebugState> StartAsync(string id, ConnectionProfile p, string database, string schema, string name, string call)
@@ -48,7 +48,7 @@ public sealed class DebugService
         {
             "postgres" => new PgSession(p, database, schema, name),
             "oracle" => new OraSession(p, schema, name),
-            _ => throw new InvalidOperationException("Adım adım hata ayıklama yalnızca PostgreSQL ve Oracle'da yapılabilir."),
+            _ => throw new InvalidOperationException(Msg.T("Adım adım hata ayıklama yalnızca PostgreSQL ve Oracle'da yapılabilir.", "Step-by-step debugging is only available for PostgreSQL and Oracle.")),
         };
         _sessions[id] = session;
         return await RunAsync(id, session, ct => session.StartAsync(call, ct));
@@ -80,7 +80,7 @@ public sealed class DebugService
     }
 
     private Session Require(string id) =>
-        _sessions.TryGetValue(id, out var s) ? s : throw new InvalidOperationException("Hata ayıklama oturumu kapanmış.");
+        _sessions.TryGetValue(id, out var s) ? s : throw new InvalidOperationException(Msg.T("Hata ayıklama oturumu kapanmış.", "The debug session has been closed."));
 
     private async Task<DebugState> RunAsync(string id, Session session, Func<CancellationToken, Task<DebugState>> work)
     {
@@ -173,7 +173,7 @@ public sealed class DebugService
         private static async Task<(long Oid, string Kind, string Args, string Language)> FindAsync(NpgsqlConnection conn, string schema, string name, CancellationToken ct)
         {
             var rows = await QueryAsync(conn, ct, FindSql, schema, name);
-            if (rows.Count == 0) throw new InvalidOperationException("Fonksiyon bulunamadı.");
+            if (rows.Count == 0) throw new InvalidOperationException(Msg.T("Fonksiyon bulunamadı.", "Function not found."));
             return ((long)rows[0][0]!, (string)rows[0][1]!, (string)rows[0][2]!, (string)rows[0][3]!);
         }
 
@@ -181,7 +181,7 @@ public sealed class DebugService
         {
             await using var conn = await OpenAsync(p, database, ct);
             var f = await FindAsync(conn, schema, name, ct);
-            if (f.Language != "plpgsql") throw new InvalidOperationException($"Yalnızca PL/pgSQL fonksiyonları ayıklanabilir (bu: {f.Language}).");
+            if (f.Language != "plpgsql") throw new InvalidOperationException(Msg.T($"Yalnızca PL/pgSQL fonksiyonları ayıklanabilir (bu: {f.Language}).", $"Only PL/pgSQL functions can be debugged (this one: {f.Language})."));
             var bare = name.Split('(')[0];
             var full = $"\"{schema.Replace("\"", "\"\"")}\".\"{bare.Replace("\"", "\"\"")}\"";
             var args = f.Args.Length == 0 ? "" : $"/* {f.Args.Replace("*/", "")} */";
@@ -193,7 +193,7 @@ public sealed class DebugService
             _proxy = await OpenAsync(p, database, ct);
             var has = await QueryAsync(_proxy, ct, "SELECT 1 FROM pg_proc WHERE proname = 'pldbg_create_listener'");
             if (has.Count == 0)
-                throw new InvalidOperationException("Sunucuda pldebugger yok. Gerekenler: pldebugger paketi, shared_preload_libraries = 'plugin_debugger' ve bu veritabanında CREATE EXTENSION pldbgapi;");
+                throw new InvalidOperationException(Msg.T("Sunucuda pldebugger yok. Gerekenler: pldebugger paketi, shared_preload_libraries = 'plugin_debugger' ve bu veritabanında CREATE EXTENSION pldbgapi;", "pldebugger is not on the server. Required: the pldebugger package, shared_preload_libraries = 'plugin_debugger' and CREATE EXTENSION pldbgapi; in this database"));
             var f = await FindAsync(_proxy, schema, name, ct);
             _func = (uint)f.Oid;
             _session = (int)(await QueryAsync(_proxy, ct, "SELECT pldbg_create_listener()"))[0][0]!;
@@ -210,7 +210,7 @@ public sealed class DebugService
                 waitCancel.Cancel();
                 try { await wait; } catch { /* bekleme iptal edildi */ }
                 var finished = await FinishedAsync();
-                finished.Error ??= "Çalıştırılan komut bu fonksiyonu çağırmadan bitti.";
+                finished.Error ??= Msg.T("Çalıştırılan komut bu fonksiyonu çağırmadan bitti.", "The command finished without calling this function.");
                 return finished;
             }
             await wait;
@@ -232,7 +232,7 @@ public sealed class DebugService
                     if (++count <= 50)
                         text.AppendLine(string.Join(" | ", Enumerable.Range(0, reader.FieldCount)
                             .Select(i => reader.IsDBNull(i) ? "NULL" : Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture))));
-                if (count > 50) text.AppendLine($"… toplam {count} satır");
+                if (count > 50) text.AppendLine(Msg.T($"… toplam {count} satır", $"… {count} rows in total"));
             } while (await reader.NextResultAsync(ct));
             return (_notices.ToString() + text).TrimEnd();
         }
@@ -264,7 +264,7 @@ public sealed class DebugService
             state.Line = (int)stack[0][3]!;
             state.Source = Text((await QueryAsync(_proxy!, ct, $"SELECT pldbg_get_source($1, {_func}::oid)", _session))[0][0]);
             var vars = await QueryAsync(_proxy!, ct, "SELECT name, varclass::text, value FROM pldbg_get_variables($1)", _session);
-            state.Variables = vars.Select(r => new DebugVariable(Text(r[0]), Text(r[1]) == "A" ? "parametre" : "değişken", r[2] as string)).ToList();
+            state.Variables = vars.Select(r => new DebugVariable(Text(r[0]), Text(r[1]) == "A" ? Msg.T("parametre", "parameter") : Msg.T("değişken", "variable"), r[2] as string)).ToList();
             var points = await QueryAsync(_proxy!, ct, "SELECT func::bigint, linenumber FROM pldbg_get_breakpoints($1)", _session);
             state.Breakpoints = points.Where(r => (uint)(long)r[0]! == _func && (int)r[1]! > 0).Select(r => (int)r[1]!).ToList();
             return state;
@@ -373,7 +373,7 @@ public sealed class DebugService
             var rows = await QueryAsync(conn, ct,
                 "SELECT object_type FROM all_objects WHERE owner = :o AND object_name = :n AND object_type IN ('FUNCTION', 'PROCEDURE')",
                 In("o", schema), In("n", name));
-            return rows.Count > 0 ? (string)rows[0][0]! : throw new InvalidOperationException("Yalnızca bağımsız fonksiyon ve prosedürler ayıklanabilir.");
+            return rows.Count > 0 ? (string)rows[0][0]! : throw new InvalidOperationException(Msg.T("Yalnızca bağımsız fonksiyon ve prosedürler ayıklanabilir.", "Only standalone functions and procedures can be debugged."));
         }
 
         public static async Task<string> PrepareAsync(ConnectionProfile p, string schema, string name, CancellationToken ct)
@@ -396,11 +396,11 @@ public sealed class DebugService
             await ExecAsync(_target, ct, $"ALTER {_type} \"{schema}\".\"{name}\" COMPILE DEBUG PLSCOPE_SETTINGS='IDENTIFIERS:ALL'");
             var errors = await QueryAsync(_target, ct, "SELECT line, text FROM all_errors WHERE owner = :o AND name = :n AND attribute = 'ERROR'",
                 In("o", schema), In("n", name));
-            if (errors.Count > 0) throw new InvalidOperationException($"Derleme hatası (satır {errors[0][0]}): {errors[0][1]}");
+            if (errors.Count > 0) throw new InvalidOperationException(Msg.T($"Derleme hatası (satır {errors[0][0]}): {errors[0][1]}", $"Compilation error (line {errors[0][0]}): {errors[0][1]}"));
             _names = (await QueryAsync(_target, ct,
                     "SELECT name, type FROM all_identifiers WHERE owner = :o AND object_name = :n AND usage = 'DECLARATION' AND type IN ('VARIABLE', 'CONSTANT', 'ITERATOR', 'FORMAL IN', 'FORMAL OUT', 'FORMAL IN OUT') ORDER BY line, col",
                     In("o", schema), In("n", name)))
-                .Select(r => ((string)r[0]!, ((string)r[1]!).StartsWith("FORMAL", StringComparison.Ordinal) ? "parametre" : "değişken"))
+                .Select(r => ((string)r[0]!, ((string)r[1]!).StartsWith("FORMAL", StringComparison.Ordinal) ? Msg.T("parametre", "parameter") : Msg.T("değişken", "variable")))
                 .Distinct().ToList();
 
             await ExecAsync(_target, ct, "BEGIN DBMS_OUTPUT.ENABLE(NULL); END;");
@@ -412,7 +412,7 @@ public sealed class DebugService
             var text = call.Trim();
             if (text.EndsWith('/')) text = text[..^1].TrimEnd();
             if (!text.StartsWith("BEGIN", StringComparison.OrdinalIgnoreCase) && !text.StartsWith("DECLARE", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Çağrıyı PL/SQL bloğu olarak yazın: BEGIN ... END;");
+                throw new InvalidOperationException(Msg.T("Çağrıyı PL/SQL bloğu olarak yazın: BEGIN ... END;", "Write the call as a PL/SQL block: BEGIN ... END;"));
             if (!text.EndsWith(';')) text += ";";
             Target = RunTargetAsync(text, ct);
 
@@ -426,10 +426,10 @@ public sealed class DebugService
             if (info == null)
             {
                 var finished = await FinishedAsync();
-                finished.Error ??= "Çalıştırılan komut bu fonksiyonu çağırmadan bitti.";
+                finished.Error ??= Msg.T("Çalıştırılan komut bu fonksiyonu çağırmadan bitti.", "The command finished without calling this function.");
                 return finished;
             }
-            throw new InvalidOperationException("Fonksiyona ulaşılamadı.");
+            throw new InvalidOperationException(Msg.T("Fonksiyona ulaşılamadı.", "The function was not reached."));
         }
 
         // Her şey tek blokta: DEBUG_ON açıkken hedefe gönderilen her yeni blok yeniden duraklardı
@@ -470,7 +470,7 @@ public sealed class DebugService
             if (Int(ret) != 0)
             {
                 if (await Task.WhenAny(Target!, Task.Delay(3000, ct)) == Target) return null;
-                throw new InvalidOperationException($"Oracle ayıklayıcısı yanıt vermedi (kod {Int(ret)}). DEBUG CONNECT SESSION yetkisi gerekir.");
+                throw new InvalidOperationException(Msg.T($"Oracle ayıklayıcısı yanıt vermedi (kod {Int(ret)}). DEBUG CONNECT SESSION yetkisi gerekir.", $"The Oracle debugger did not respond (code {Int(ret)}). The DEBUG CONNECT SESSION privilege is required."));
             }
             if (Int(reason) == ReasonExit) return null;
             _routine = Value(unit) ?? "";

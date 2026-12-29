@@ -1,10 +1,9 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
   ChevronUp,
-  Code2,
   Filter,
   Play,
   Plus,
@@ -14,6 +13,8 @@ import {
 import { DbEngine } from '../types/db'
 import { quoteIdent, sqlString } from '../lib/utils'
 import { formatFilterList, parseList, sqlListForPaste } from '../lib/sqlList'
+import { parseWhere } from '../lib/whereParse'
+import { L } from '../i18n'
 
 export interface FilterColumnMeta {
   name: string
@@ -59,23 +60,23 @@ export interface SortRule {
 }
 
 const OPERATOR_OPTIONS: Array<{ value: FilterOperator; label: string; group: string }> = [
-  { value: '=', label: '=  Eşittir', group: 'Karşılaştırma' },
-  { value: '!=', label: '≠  Eşit değil', group: 'Karşılaştırma' },
-  { value: '<', label: '<  Küçüktür', group: 'Karşılaştırma' },
-  { value: '<=', label: '≤  Küçük veya eşit', group: 'Karşılaştırma' },
-  { value: '>', label: '>  Büyüktür', group: 'Karşılaştırma' },
-  { value: '>=', label: '≥  Büyük veya eşit', group: 'Karşılaştırma' },
-  { value: 'contains', label: 'İçerir (LIKE)', group: 'Metin' },
-  { value: 'not_contains', label: 'İçermez (NOT LIKE)', group: 'Metin' },
-  { value: 'starts_with', label: 'İle başlar', group: 'Metin' },
-  { value: 'ends_with', label: 'İle biter', group: 'Metin' },
-  { value: 'between', label: 'Arasında (BETWEEN)', group: 'Aralık' },
-  { value: 'in', label: 'Listede (IN)', group: 'Liste' },
-  { value: 'not_in', label: 'Listede değil (NOT IN)', group: 'Liste' },
-  { value: 'is_null', label: 'NULL (Boş)', group: 'Durum' },
-  { value: 'is_not_null', label: 'NOT NULL (Dolu)', group: 'Durum' },
-  { value: 'is_empty', label: "Metin boş ('')", group: 'Durum' },
-  { value: 'is_not_empty', label: "Metin dolu (<> '')", group: 'Durum' },
+  { value: '=', label: L('=  Eşittir'), group: L('Karşılaştırma') },
+  { value: '!=', label: L('≠  Eşit değil'), group: L('Karşılaştırma') },
+  { value: '<', label: L('<  Küçüktür'), group: L('Karşılaştırma') },
+  { value: '<=', label: L('≤  Küçük veya eşit'), group: L('Karşılaştırma') },
+  { value: '>', label: L('>  Büyüktür'), group: L('Karşılaştırma') },
+  { value: '>=', label: L('≥  Büyük veya eşit'), group: L('Karşılaştırma') },
+  { value: 'contains', label: L('İçerir (LIKE)'), group: L('Metin') },
+  { value: 'not_contains', label: L('İçermez (NOT LIKE)'), group: L('Metin') },
+  { value: 'starts_with', label: L('İle başlar'), group: L('Metin') },
+  { value: 'ends_with', label: L('İle biter'), group: L('Metin') },
+  { value: 'between', label: L('Arasında (BETWEEN)'), group: L('Aralık') },
+  { value: 'in', label: L('Listede (IN)'), group: L('Liste') },
+  { value: 'not_in', label: L('Listede değil (NOT IN)'), group: L('Liste') },
+  { value: 'is_null', label: L('NULL (Boş)'), group: L('Durum') },
+  { value: 'is_not_null', label: L('NOT NULL (Dolu)'), group: L('Durum') },
+  { value: 'is_empty', label: L('Metin boş (\'\')'), group: L('Durum') },
+  { value: 'is_not_empty', label: L('Metin dolu (<> \'\')'), group: L('Durum') },
 ]
 
 const NO_VALUE_OPS = new Set<FilterOperator>([
@@ -245,8 +246,9 @@ export function buildWhereFromRules(
 interface FilterSortPanelProps {
   open: boolean
   onToggleOpen: () => void
+  /** Doğruysa uygulanan koşul elle yazılan metindir (rawFilter) */
   rawMode: boolean
-  onToggleRawMode: () => void
+  onRawModeChange: (raw: boolean) => void
   engine: DbEngine
   columns: FilterColumnMeta[]
   filters: FilterRule[]
@@ -263,7 +265,7 @@ export function FilterSortPanel({
   open,
   onToggleOpen,
   rawMode,
-  onToggleRawMode,
+  onRawModeChange,
   engine,
   columns,
   filters,
@@ -288,9 +290,36 @@ export function FilterSortPanel({
 
   const activeSortCount = sorts.filter((s) => s.enabled && s.column).length
 
+  // Yazarken yarım kalan koşul için uyarı yanıp sönmesin: Enter'a ya da kutudan çıkışa kadar beklenir
+  const [typing, setTyping] = useState(false)
+
+  const changeFilters = (next: FilterRule[]) => {
+    onRawModeChange(false)
+    onFiltersChange(next)
+  }
+
+  const typeWhere = (text: string) => {
+    setTyping(true)
+    onRawFilterChange(text)
+    onRawModeChange(true)
+    const parsed = parseWhere(text, columns, engine)
+    if (!parsed) return
+    const active = filters.filter((f) => f.enabled)
+    const stamp = Date.now()
+    onFiltersChange([
+      ...parsed.map((r, i) => ({ ...r, id: active[i]?.id ?? `t_${stamp}_${i}` })),
+      ...filters.filter((f) => !f.enabled),
+    ])
+  }
+
+  const unparsed = useMemo(
+    () => !typing && rawMode && rawFilter.trim() !== '' && parseWhere(rawFilter, columns, engine) === null,
+    [typing, rawMode, rawFilter, columns, engine]
+  )
+
   const addFilter = () => {
     const firstCol = columns[0]?.name ?? ''
-    onFiltersChange([
+    changeFilters([
       ...filters,
       {
         id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -335,16 +364,16 @@ export function FilterSortPanel({
     const after = rule.value.slice(input.selectionEnd ?? rule.value.length).replace(/^[,\s]+/, '')
     const value = [before, formatFilterList(items), after].filter(Boolean).join(', ')
     const op: FilterOperator = canSwitch ? (rule.op === '=' ? 'in' : 'not_in') : rule.op
-    onFiltersChange(filters.map((x) => (x.id === rule.id ? { ...x, op, value } : x)))
+    changeFilters(filters.map((x) => (x.id === rule.id ? { ...x, op, value } : x)))
   }
 
   const handleRawPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const input = e.currentTarget
-    const start = input.selectionStart ?? rawFilter.length
-    const list = sqlListForPaste(rawFilter.slice(0, start), e.clipboardData.getData('text'), engine)
+    const start = input.selectionStart ?? input.value.length
+    const list = sqlListForPaste(input.value.slice(0, start), e.clipboardData.getData('text'), engine)
     if (list === null) return
     e.preventDefault()
-    onRawFilterChange(rawFilter.slice(0, start) + list + rawFilter.slice(input.selectionEnd ?? start))
+    typeWhere(input.value.slice(0, start) + list + input.value.slice(input.selectionEnd ?? start))
   }
 
   const previewOrder = sorts
@@ -370,7 +399,7 @@ export function FilterSortPanel({
             }}
           >
             <Filter size={12.5} />
-            <span>Filtre & Sıralama</span>
+            <span>{L('Filtre & Sıralama')}</span>
             {(activeFilterCount > 0 || activeSortCount > 0) && (
               <span
                 className="px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums"
@@ -396,21 +425,6 @@ export function FilterSortPanel({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {open && (
-            <button
-              type="button"
-              onClick={() => {
-                if (!rawMode && previewWhere) onRawFilterChange(previewWhere)
-                onToggleRawMode()
-              }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium hover:bg-[var(--bg-hover)]"
-              style={{ color: rawMode ? 'var(--accent)' : 'var(--text-muted)' }}
-              title="Görsel Filtre / Ham SQL WHERE geçişi"
-            >
-              <Code2 size={12} />
-              {rawMode ? 'Görsel Oluşturucu' : engine === 'mongodb' ? 'Ham filtre (JSON)' : 'Ham WHERE'}
-            </button>
-          )}
           {(filters.length > 0 || sorts.length > 0 || rawFilter.trim() !== '') && (
             <button
               type="button"
@@ -418,7 +432,7 @@ export function FilterSortPanel({
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium hover:bg-[var(--bg-hover)]"
               style={{ color: 'var(--text-muted)' }}
             >
-              <RotateCcw size={11.5} /> Temizle
+              <RotateCcw size={11.5} /> {L('Temizle')}
             </button>
           )}
           <button
@@ -426,9 +440,9 @@ export function FilterSortPanel({
             onClick={onApply}
             className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11.5px] font-semibold text-white transition-all hover:brightness-110"
             style={{ background: 'var(--accent-solid)' }}
-            title="Filtre ve sıralamayı uygula (Enter)"
+            title={L('Filtre ve sıralamayı uygula (Enter)')}
           >
-            <Play size={10.5} fill="currentColor" /> Uygula
+            <Play size={10.5} fill="currentColor" /> {L('Uygula')}
           </button>
         </div>
       </div>
@@ -439,29 +453,12 @@ export function FilterSortPanel({
           className="px-3 pb-2.5 pt-1.5 border-t space-y-2.5 max-h-[235px] overflow-y-auto"
           style={{ borderColor: 'var(--border)', background: 'var(--bg-sidebar)' }}
         >
-          {rawMode ? (
-            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border" style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)' }}>
-              <span className="text-[11px] font-mono-sql font-bold shrink-0" style={{ color: 'var(--accent)' }}>WHERE</span>
-              <input
-                autoFocus
-                value={rawFilter}
-                onChange={(e) => onRawFilterChange(e.target.value)}
-                onPaste={handleRawPaste}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') onApply()
-                }}
-                placeholder={engine === 'mssql' ? "[SinifTurId] = 5010 AND [Numara] LIKE N'D19%'" : `"status" = 'active' AND "id" > 10`}
-                className="flex-1 bg-transparent outline-none text-[12px] font-mono-sql"
-                style={{ color: 'var(--text)' }}
-              />
-            </div>
-          ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
               {/* LEFT: Filters (8 cols) */}
-              <div className="lg:col-span-8 space-y-1.5 min-w-0">
+              <div className="lg:col-span-8 space-y-1.5 min-w-0" style={{ opacity: unparsed ? 0.45 : 1 }}>
                 <div className="flex items-center justify-between">
                   <span className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-dim)' }}>
-                    Filtre Kuralları (WHERE)
+                    {L('Filtre Kuralları (WHERE)')}
                   </span>
                   <button
                     type="button"
@@ -469,7 +466,7 @@ export function FilterSortPanel({
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors hover:brightness-110"
                     style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
                   >
-                    <Plus size={11.5} /> Filtre Ekle
+                    <Plus size={11.5} /> {L('Filtre Ekle')}
                   </button>
                 </div>
 
@@ -480,7 +477,7 @@ export function FilterSortPanel({
                     className="w-full py-2 px-3 rounded-xl border border-dashed text-[11.5px] text-left transition-colors hover:border-[var(--accent-ring)]"
                     style={{ borderColor: 'var(--border-strong)', color: 'var(--text-dim)' }}
                   >
-                    + Bir filtre kuralı eklemek için tıklayın (ör: Numara içerir "D19", Id &gt; 41590...)
+                    {L('+ Bir filtre kuralı eklemek için tıklayın (ör: Numara içerir "D19", Id > 41590...)')}
                   </button>
                 ) : (
                   <div className="space-y-1.5">
@@ -497,9 +494,9 @@ export function FilterSortPanel({
                           <input
                             type="checkbox"
                             checked={rule.enabled}
-                            title="Kuralı geçici olarak aç/kapat"
+                            title={L('Kuralı geçici olarak aç/kapat')}
                             onChange={(e) =>
-                              onFiltersChange(
+                              changeFilters(
                                 filters.map((x) => (x.id === rule.id ? { ...x, enabled: e.target.checked } : x))
                               )
                             }
@@ -518,13 +515,13 @@ export function FilterSortPanel({
                             <button
                               type="button"
                               onClick={() =>
-                                onFiltersChange(
+                                changeFilters(
                                   filters.map((x) =>
                                     x.id === rule.id ? { ...x, logic: x.logic === 'AND' ? 'OR' : 'AND' } : x
                                   )
                                 )
                               }
-                              title="AND / OR değiştir"
+                              title={L('AND / OR değiştir')}
                               className="w-[46px] text-center text-[10px] font-mono-sql font-bold px-1.5 py-1 rounded-md border shrink-0 transition-colors hover:border-[var(--accent)]"
                               style={{
                                 background: rule.logic === 'OR' ? 'var(--warn-soft)' : 'var(--accent-soft)',
@@ -540,7 +537,7 @@ export function FilterSortPanel({
                           <select
                             value={rule.column}
                             onChange={(e) =>
-                              onFiltersChange(
+                              changeFilters(
                                 filters.map((x) => (x.id === rule.id ? { ...x, column: e.target.value } : x))
                               )
                             }
@@ -558,7 +555,7 @@ export function FilterSortPanel({
                           <select
                             value={rule.op}
                             onChange={(e) =>
-                              onFiltersChange(
+                              changeFilters(
                                 filters.map((x) =>
                                   x.id === rule.id ? { ...x, op: e.target.value as FilterOperator } : x
                                 )
@@ -580,7 +577,7 @@ export function FilterSortPanel({
                               value={rule.value}
                               onPaste={(e) => handleValuePaste(e, rule)}
                               onChange={(e) =>
-                                onFiltersChange(
+                                changeFilters(
                                   filters.map((x) => (x.id === rule.id ? { ...x, value: e.target.value } : x))
                                 )
                               }
@@ -591,8 +588,8 @@ export function FilterSortPanel({
                                 rule.op === 'in' || rule.op === 'not_in'
                                   ? '5010, 5011, 5012'
                                   : isBetween
-                                  ? 'Başlangıç'
-                                  : 'Değer...'
+                                  ? L('Başlangıç')
+                                  : L('Değer...')
                               }
                               className="flex-1 min-w-[110px] px-2.5 py-1 rounded-lg border text-[11.5px] font-mono-sql outline-none focus:border-[var(--accent)]"
                               style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
@@ -605,14 +602,14 @@ export function FilterSortPanel({
                               <input
                                 value={rule.value2}
                                 onChange={(e) =>
-                                  onFiltersChange(
+                                  changeFilters(
                                     filters.map((x) => (x.id === rule.id ? { ...x, value2: e.target.value } : x))
                                   )
                                 }
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') onApply()
                                 }}
-                                placeholder="Bitiş"
+                                placeholder={L('Bitiş')}
                                 className="flex-1 min-w-[95px] px-2.5 py-1 rounded-lg border text-[11.5px] font-mono-sql outline-none focus:border-[var(--accent)]"
                                 style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
                               />
@@ -621,8 +618,8 @@ export function FilterSortPanel({
 
                           <button
                             type="button"
-                            onClick={() => onFiltersChange(filters.filter((x) => x.id !== rule.id))}
-                            title="Kuralı sil"
+                            onClick={() => changeFilters(filters.filter((x) => x.id !== rule.id))}
+                            title={L('Kuralı sil')}
                             className="p-1 rounded-lg hover:bg-[var(--err-soft)] transition-colors shrink-0"
                             style={{ color: 'var(--text-dim)' }}
                           >
@@ -639,7 +636,7 @@ export function FilterSortPanel({
               <div className="lg:col-span-4 space-y-1.5 lg:border-l lg:pl-3 min-w-0" style={{ borderColor: 'var(--border)' }}>
                 <div className="flex items-center justify-between">
                   <span className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-dim)' }}>
-                    Sıralama (ORDER BY)
+                    {L('Sıralama (ORDER BY)')}
                   </span>
                   <button
                     type="button"
@@ -647,7 +644,7 @@ export function FilterSortPanel({
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors hover:brightness-110"
                     style={{ background: 'var(--pg-soft)', color: 'var(--pg)' }}
                   >
-                    <Plus size={11.5} /> Sırala
+                    <Plus size={11.5} /> {L('Sırala')}
                   </button>
                 </div>
 
@@ -658,7 +655,7 @@ export function FilterSortPanel({
                     className="w-full py-2 px-3 rounded-xl border border-dashed text-[11.5px] text-left transition-colors hover:border-[var(--pg)]"
                     style={{ borderColor: 'var(--border-strong)', color: 'var(--text-dim)' }}
                   >
-                    + Çoklu sütun sıralama ekle (veya başlıktaki oka tıkla)
+                    {L('+ Çoklu sütun sıralama ekle (veya başlıktaki oka tıkla)')}
                   </button>
                 ) : (
                   <div className="space-y-1.5">
@@ -671,7 +668,7 @@ export function FilterSortPanel({
                         <input
                           type="checkbox"
                           checked={sr.enabled}
-                          title="Sıralamayı aç/kapat"
+                          title={L('Sıralamayı aç/kapat')}
                           onChange={(e) =>
                             onSortsChange(
                               sorts.map((x) => (x.id === sr.id ? { ...x, enabled: e.target.checked } : x))
@@ -728,27 +725,41 @@ export function FilterSortPanel({
                 )}
               </div>
             </div>
-          )}
 
           {/* Live SQL Preview Strip */}
-          {(previewWhere || previewOrder) && (
-            <div
-              className="flex items-center gap-2 px-2.5 py-1 rounded-lg text-[11px] font-mono-sql overflow-x-auto"
-              style={{ background: 'var(--bg-editor)', color: 'var(--text-secondary)' }}
-            >
-              <span className="text-[10px] font-bold uppercase shrink-0" style={{ color: 'var(--text-dim)' }}>
-                SQL:
+          <div
+            className="flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] font-mono-sql focus-within:border-[var(--accent)]"
+            style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
+          >
+            <span className="text-[10px] font-bold uppercase shrink-0" style={{ color: 'var(--text-dim)' }}>
+              SQL:
+            </span>
+            <span className="shrink-0" style={{ color: 'var(--accent)' }}>{engine === 'mongodb' ? 'JSON' : 'WHERE'}</span>
+            <input
+              value={rawMode ? rawFilter : previewWhere}
+              onChange={(e) => typeWhere(e.target.value)}
+              onPaste={handleRawPaste}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                setTyping(false)
+                onApply()
+              }}
+              onBlur={() => setTyping(false)}
+              aria-label={L('WHERE koşulu')}
+              placeholder={L('Koşulu elle de yazabilirsiniz (Enter: uygula)')}
+              spellCheck={false}
+              className="flex-1 min-w-[180px] bg-transparent outline-none text-[11.5px] font-mono-sql py-0.5"
+              style={{ color: 'var(--text)' }}
+            />
+            {previewOrder && (
+              <span className="shrink-0 truncate max-w-[40%]">
+                <span style={{ color: 'var(--pg)' }}>ORDER BY</span> {previewOrder}
               </span>
-              {previewWhere && (
-                <span>
-                  <span style={{ color: 'var(--accent)' }}>WHERE</span> {previewWhere}
-                </span>
-              )}
-              {previewOrder && (
-                <span>
-                  <span style={{ color: 'var(--pg)' }}>ORDER BY</span> {previewOrder}
-                </span>
-              )}
+            )}
+          </div>
+          {unparsed && engine !== 'mongodb' && (
+            <div className="text-[11px] px-1" style={{ color: 'var(--warn)' }}>
+              {L('Bu koşul kurallarla gösterilemiyor; yazdığınız haliyle uygulanır. Kurallarda değişiklik yaparsanız metnin yerine geçer.')}
             </div>
           )}
         </div>

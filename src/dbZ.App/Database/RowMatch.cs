@@ -6,8 +6,9 @@ namespace dbZ.Database;
 /// <summary>Tablo verisini kaydederken satırı bulma ve değeri sütun türüne çevirme.</summary>
 public static class RowMatch
 {
-    public const string NotFound =
-        "Satır veritabanında bulunamadı: başka biri değiştirmiş ya da silmiş olabilir. Hiçbir değişiklik kaydedilmedi; tabloyu yenileyin.";
+    public static string NotFound => Msg.T(
+        "Satır veritabanında bulunamadı: başka biri değiştirmiş ya da silmiş olabilir. Hiçbir değişiklik kaydedilmedi; tabloyu yenileyin.",
+        "The row was not found in the database: someone else may have changed or deleted it. Nothing was saved; refresh the table.");
 
     public static void RequireRow(int affected)
     {
@@ -42,7 +43,7 @@ public static class RowMatch
         var binary = column.Type == typeof(byte[]) || column.Name is "bytea" or "blob" or "varbinary" or "binary" or "image";
         if (!binary || !s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return s;
         if (s.Contains('…'))
-            throw new InvalidOperationException("Büyük ikili veri ekranda kısaltılmış olduğu için bu satır değiştirilemiyor.");
+            throw new InvalidOperationException(Msg.T("Büyük ikili veri ekranda kısaltılmış olduğu için bu satır değiştirilemiyor.", "This row cannot be changed because its large binary value is shortened on screen."));
         return Convert.FromHexString(s.AsSpan(2));
     }
 

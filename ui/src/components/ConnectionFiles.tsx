@@ -2,6 +2,7 @@
 import { useRef } from 'react'
 import { ConnectionProfile } from '../types/db'
 import { rpc } from '../lib/rpc'
+import { L } from '../i18n'
 
 export function ConnectionFiles({
   connections,
@@ -22,26 +23,26 @@ export function ConnectionFiles({
       content: JSON.stringify({ app: 'dbZ', connections: items }, null, 2),
       filter: 'JSON (*.json)|*.json',
     })
-    if (res.ok) onToast('success', `${items.length} bağlantı dışa aktarıldı`, 'Şifreler dosyaya yazılmadı.')
+    if (res.ok) onToast('success', L('{0} bağlantı dışa aktarıldı', items.length), L('Şifreler dosyaya yazılmadı.'))
   }
 
   const importFile = async (file: File) => {
     try {
       const data = JSON.parse((await file.text()).replace(/^\uFEFF/, ''))
-      if (data?.app !== 'dbZ' || !Array.isArray(data.connections)) throw new Error('Bu bir dbZ bağlantı dosyası değil.')
+      if (data?.app !== 'dbZ' || !Array.isArray(data.connections)) throw new Error(L('Bu bir dbZ bağlantı dosyası değil.'))
       for (const c of data.connections) await rpc('connections.save', { ...c, id: '', password: '' })
       onImported()
-      onToast('success', `${data.connections.length} bağlantı eklendi`, 'Şifreleri bağlantıyı düzenleyerek girin.')
+      onToast('success', L('{0} bağlantı eklendi', data.connections.length), L('Şifreleri bağlantıyı düzenleyerek girin.'))
     } catch (e) {
-      onToast('error', 'Bağlantılar içe aktarılamadı', (e as Error).message)
+      onToast('error', L('Bağlantılar içe aktarılamadı'), (e as Error).message)
     }
   }
 
   const button = 'text-[11.5px] px-2.5 py-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-40'
   return (
     <div className="flex items-center gap-1" style={{ color: 'var(--accent)' }}>
-      <button type="button" className={button} disabled={!connections.length} onClick={() => void exportAll()}>Bağlantıları dışa aktar</button>
-      <button type="button" className={button} onClick={() => input.current?.click()}>Bağlantı dosyası al</button>
+      <button type="button" className={button} disabled={!connections.length} onClick={() => void exportAll()}>{L('Bağlantıları dışa aktar')}</button>
+      <button type="button" className={button} onClick={() => input.current?.click()}>{L('Bağlantı dosyası al')}</button>
       <input
         ref={input}
         type="file"

@@ -4,6 +4,7 @@ import { ChevronRight, Loader2, Pencil, Plus, RefreshCw, Search, Terminal, Trash
 import type { ConnectionProfile } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { blobId, RedisBlob, RedisKey, scanPattern, treeRows } from '../lib/redisTree'
+import { L, locale } from '../i18n'
 
 interface Item {
   field?: RedisBlob | null
@@ -75,7 +76,7 @@ export function RedisView({ connection, database, onToast }: Props) {
         setCursor(res.cursor)
         setTotal(res.total)
       } catch (e) {
-        if (run === scanRun.current) fail('Anahtarlar okunamadı', e)
+        if (run === scanRun.current) fail(L('Anahtarlar okunamadı'), e)
       } finally {
         if (run === scanRun.current) setScanning(false)
       }
@@ -94,7 +95,7 @@ export function RedisView({ connection, database, onToast }: Props) {
         const res = await rpc<Value>('redis.get', { ...base, key: key.key, cursor: from })
         setValue((prev) => (from !== '0' && prev ? { ...res, items: [...prev.items, ...res.items] } : res))
       } catch (e) {
-        fail('Değer okunamadı', e)
+        fail(L('Değer okunamadı'), e)
       }
     },
     [base, fail]
@@ -125,7 +126,7 @@ export function RedisView({ connection, database, onToast }: Props) {
       }
       return true
     } catch (e) {
-      fail('İşlem yapılamadı', e)
+      fail(L('İşlem yapılamadı'), e)
       return false
     }
   }
@@ -141,17 +142,17 @@ export function RedisView({ connection, database, onToast }: Props) {
           <div className="p-2 space-y-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
             <div className="relative">
               <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-dim)' }} />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Anahtar ara (ör. user:*)" className={`${inputClass} w-full pl-7`} style={inputStyle} />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={L('Anahtar ara (ör. user:*)')} className={`${inputClass} w-full pl-7`} style={inputStyle} />
             </div>
             <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-muted)' }}>
               <span>
-                db{database} • {keys.length.toLocaleString('tr-TR')} / {total.toLocaleString('tr-TR')} anahtar
+                db{database} • {keys.length.toLocaleString(locale)} / {total.toLocaleString(locale)} {L('anahtar')}
               </span>
               <span className="flex items-center gap-1">
-                <button type="button" className={buttonClass} title="Yeni anahtar" onClick={() => setAdding(true)}>
+                <button type="button" className={buttonClass} title={L('Yeni anahtar')} onClick={() => setAdding(true)}>
                   <Plus size={13} />
                 </button>
-                <button type="button" className={buttonClass} title="Yenile" onClick={() => void scan(scanPattern(search))}>
+                <button type="button" className={buttonClass} title={L('Yenile')} onClick={() => void scan(scanPattern(search))}>
                   {scanning ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
                 </button>
               </span>
@@ -190,7 +191,7 @@ export function RedisView({ connection, database, onToast }: Props) {
           </div>
           {cursor !== '0' && (
             <button type="button" className={`${buttonClass} justify-center m-1.5`} disabled={scanning} onClick={() => void scan(scanPattern(search), cursor)}>
-              Daha fazla yükle
+              {L('Daha fazla yükle')}
             </button>
           )}
         </div>
@@ -207,23 +208,23 @@ export function RedisView({ connection, database, onToast }: Props) {
                 setTotal((n) => n + 1)
                 select(key)
               }}
-              onError={(e) => fail('Anahtar oluşturulamadı', e)}
+              onError={(e) => fail(L('Anahtar oluşturulamadı'), e)}
             />
           ) : selected && value ? (
             value.type === 'none' ? (
-              <Empty text="Bu anahtar artık yok (süresi dolmuş veya silinmiş)." />
+              <Empty text={L('Bu anahtar artık yok (süresi dolmuş veya silinmiş).')} />
             ) : (
               <ValuePanel key={blobId(selected.key)} name={selected.key} value={value} write={write} reload={() => load(selected)} more={() => load(selected, value.cursor)} />
             )
           ) : (
-            <Empty text={selected ? 'Yükleniyor…' : 'Soldan bir anahtar seçin.'} />
+            <Empty text={selected ? L('Yükleniyor…') : L('Soldan bir anahtar seçin.')} />
           )}
         </div>
       </div>
 
       <div className="border-t shrink-0" style={{ borderColor: 'var(--border)' }}>
         <button type="button" className={buttonClass} onClick={() => setShowConsole(!showConsole)}>
-          <Terminal size={13} /> Komut konsolu
+          <Terminal size={13} /> {L('Komut konsolu')}
         </button>
         <div className={showConsole ? '' : 'hidden'}>
           <Console base={base} onRan={() => { void scan(scanPattern(search)); if (selected) void load(selected) }} />
@@ -259,30 +260,30 @@ function ValuePanel({
           <>
             <span className="font-mono-sql text-[13px] font-semibold truncate max-w-[420px]" title={name.t}>{name.t}</span>
             {!name.b && (
-              <button type="button" className={buttonClass} title="Yeniden adlandır" onClick={() => setRename(name.t)}><Pencil size={12} /></button>
+              <button type="button" className={buttonClass} title={L('Yeniden adlandır')} onClick={() => setRename(name.t)}><Pencil size={12} /></button>
             )}
           </>
         ) : (
           <form className="flex gap-1" onSubmit={async (e) => { e.preventDefault(); if (rename && rename !== name.t && (await write('rename', { newKey: { t: rename } }))) setRename(null); else setRename(null) }}>
             <input autoFocus value={rename} onChange={(e) => setRename(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setRename(null)} className={`${inputClass} w-[320px]`} style={inputStyle} />
-            <button type="submit" className={buttonClass}>Tamam</button>
+            <button type="submit" className={buttonClass}>{L('Tamam')}</button>
           </form>
         )}
         <span className="flex-1" />
         <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          {value.length.toLocaleString('tr-TR')} {value.type === 'string' ? 'bayt' : 'öğe'}
+          {value.length.toLocaleString(locale)} {value.type === 'string' ? L('bayt') : L('öğe')}
         </span>
         {ttl === null ? (
-          <button type="button" className={buttonClass} title="Yaşam süresini değiştir" onClick={() => setTtl(seconds < 0 ? '' : String(seconds))}>
-            TTL: {seconds < 0 ? 'süresiz' : `${seconds} sn`}
+          <button type="button" className={buttonClass} title={L('Yaşam süresini değiştir')} onClick={() => setTtl(seconds < 0 ? '' : String(seconds))}>
+            TTL: {seconds < 0 ? L('süresiz') : L('{0} sn', seconds)}
           </button>
         ) : (
           <form className="flex gap-1" onSubmit={async (e) => { e.preventDefault(); if (await write('ttl', { seconds: Number(ttl) || -1 })) setTtl(null) }}>
-            <input autoFocus type="number" value={ttl} placeholder="saniye (boş: süresiz)" onChange={(e) => setTtl(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setTtl(null)} className={`${inputClass} w-[160px]`} style={inputStyle} />
-            <button type="submit" className={buttonClass}>Ayarla</button>
+            <input autoFocus type="number" value={ttl} placeholder={L('saniye (boş: süresiz)')} onChange={(e) => setTtl(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setTtl(null)} className={`${inputClass} w-[160px]`} style={inputStyle} />
+            <button type="submit" className={buttonClass}>{L('Ayarla')}</button>
           </form>
         )}
-        <button type="button" className={buttonClass} title="Yenile" onClick={reload}><RefreshCw size={13} /></button>
+        <button type="button" className={buttonClass} title={L('Yenile')} onClick={reload}><RefreshCw size={13} /></button>
         <button
           type="button"
           className={buttonClass}
@@ -290,7 +291,7 @@ function ValuePanel({
           onClick={() => (confirmDelete ? void write('delete') : setConfirmDelete(true))}
           onBlur={() => setConfirmDelete(false)}
         >
-          <Trash2 size={13} /> {confirmDelete ? 'Silinsin mi? Tekrar tıkla' : 'Anahtarı sil'}
+          <Trash2 size={13} /> {confirmDelete ? L('Silinsin mi? Tekrar tıkla') : L('Anahtarı sil')}
         </button>
       </div>
       {value.type === 'string' ? (
@@ -298,7 +299,7 @@ function ValuePanel({
       ) : TYPES.includes(value.type) ? (
         <ItemTable value={value} write={write} more={more} />
       ) : (
-        <Empty text={`'${value.type}' tipi burada gösterilemiyor; komut konsolunu kullanın.`} />
+        <Empty text={L('\'{0}\' tipi burada gösterilemiyor; komut konsolunu kullanın.', value.type)} />
       )}
     </>
   )
@@ -323,7 +324,7 @@ function StringEditor({ item, truncated, write }: { item: Item; truncated: boole
     <div className="flex-1 min-h-0 flex flex-col p-3 gap-2">
       {readOnly && (
         <div className="text-[11.5px]" style={{ color: 'var(--warn)' }}>
-          {item.value.b ? 'İkili (binary) değer: yalnızca görüntülenir.' : 'Değer çok büyük: ilk 1 MB gösteriliyor, düzenlenemez.'}
+          {item.value.b ? L('İkili (binary) değer: yalnızca görüntülenir.') : L('Değer çok büyük: ilk 1 MB gösteriliyor, düzenlenemez.')}
         </div>
       )}
       <textarea
@@ -339,10 +340,10 @@ function StringEditor({ item, truncated, write }: { item: Item; truncated: boole
         style={inputStyle}
       />
       <div className="flex justify-end gap-2">
-        <button type="button" className={buttonClass} disabled={readOnly} onClick={formatJson}>JSON biçimlendir</button>
-        <button type="button" className={buttonClass} disabled={!dirty} onClick={() => setText(item.value.t)}>Geri al (Esc)</button>
+        <button type="button" className={buttonClass} disabled={readOnly} onClick={formatJson}>{L('JSON biçimlendir')}</button>
+        <button type="button" className={buttonClass} disabled={!dirty} onClick={() => setText(item.value.t)}>{L('Geri al (Esc)')}</button>
         <button type="button" className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ background: 'var(--accent-solid)' }} disabled={!dirty} onClick={save}>
-          Kaydet (Ctrl+S)
+          {L('Kaydet (Ctrl+S)')}
         </button>
       </div>
     </div>
@@ -360,7 +361,7 @@ function ItemTable({ value, write, more }: { value: Value; write: (op: string, e
   const type = value.type
   const [draft, setDraft] = useState<Draft | null>(null)
   const hasField = type === 'hash' || type === 'stream'
-  const fieldTitle = type === 'hash' ? 'Alan' : type === 'stream' ? 'Kayıt / alan' : type === 'list' ? 'Sıra' : type === 'zset' ? 'Skor' : ''
+  const fieldTitle = type === 'hash' ? L('Alan') : type === 'stream' ? L('Kayıt / alan') : type === 'list' ? L('Sıra') : type === 'zset' ? L('Skor') : ''
 
   const remove = (item: Item) => {
     if (type === 'hash') void write('hdel', { field: item.field })
@@ -389,14 +390,14 @@ function ItemTable({ value, write, more }: { value: Value; write: (op: string, e
       onKeyDown={(e) => e.key === 'Escape' && setDraft(null)}
     >
       {hasField && (
-        <input autoFocus value={draft.field} disabled={Boolean(draft.item?.field?.b)} placeholder="Alan" onChange={(e) => setDraft({ ...draft, field: e.target.value })} className={`${inputClass} w-[180px]`} style={inputStyle} />
+        <input autoFocus value={draft.field} disabled={Boolean(draft.item?.field?.b)} placeholder={L('Alan')} onChange={(e) => setDraft({ ...draft, field: e.target.value })} className={`${inputClass} w-[180px]`} style={inputStyle} />
       )}
       {type === 'zset' && (
-        <input value={draft.score} placeholder="Skor" onChange={(e) => setDraft({ ...draft, score: e.target.value })} className={`${inputClass} w-[100px]`} style={inputStyle} />
+        <input value={draft.score} placeholder={L('Skor')} onChange={(e) => setDraft({ ...draft, score: e.target.value })} className={`${inputClass} w-[100px]`} style={inputStyle} />
       )}
-      <input autoFocus={!hasField} value={draft.value} disabled={Boolean(draft.item?.value.b)} placeholder="Değer" onChange={(e) => setDraft({ ...draft, value: e.target.value })} className={`${inputClass} flex-1`} style={inputStyle} />
+      <input autoFocus={!hasField} value={draft.value} disabled={Boolean(draft.item?.value.b)} placeholder={L('Değer')} onChange={(e) => setDraft({ ...draft, value: e.target.value })} className={`${inputClass} flex-1`} style={inputStyle} />
       <button type="submit" className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white" style={{ background: 'var(--accent-solid)' }}>
-        {draft.item ? 'Güncelle' : 'Ekle'}
+        {draft.item ? L('Güncelle') : L('Ekle')}
       </button>
       <button type="button" className={buttonClass} onClick={() => setDraft(null)}><X size={13} /></button>
     </form>
@@ -406,7 +407,7 @@ function ItemTable({ value, write, more }: { value: Value; write: (op: string, e
     <div className="flex-1 min-h-0 flex flex-col">
       <div className="px-2 py-1 border-b" style={{ borderColor: 'var(--border)' }}>
         <button type="button" className={buttonClass} onClick={() => setDraft({ item: null, field: '', value: '', score: '0' })}>
-          <Plus size={13} /> Öğe ekle
+          <Plus size={13} /> {L('Öğe ekle')}
         </button>
       </div>
       {form}
@@ -415,7 +416,7 @@ function ItemTable({ value, write, more }: { value: Value; write: (op: string, e
           <thead className="sticky top-0" style={{ background: 'var(--bg-sidebar)', color: 'var(--text-muted)' }}>
             <tr className="text-left">
               {fieldTitle && <th className="px-3 py-1.5 w-[220px]">{fieldTitle}</th>}
-              <th className="px-3 py-1.5">Değer</th>
+              <th className="px-3 py-1.5">{L('Değer')}</th>
               <th className="w-[80px]" />
             </tr>
           </thead>
@@ -430,11 +431,11 @@ function ItemTable({ value, write, more }: { value: Value; write: (op: string, e
                 <td className="px-3 py-1 break-all select-text whitespace-pre-wrap">{item.value.t}</td>
                 <td className="px-2 py-0.5 whitespace-nowrap text-right">
                   {type !== 'stream' && !item.value.b && (
-                    <button type="button" className={buttonClass} title="Düzenle" onClick={() => setDraft({ item, field: item.field?.t ?? '', value: item.value.t, score: item.score ?? '0' })}>
+                    <button type="button" className={buttonClass} title={L('Düzenle')} onClick={() => setDraft({ item, field: item.field?.t ?? '', value: item.value.t, score: item.score ?? '0' })}>
                       <Pencil size={12} />
                     </button>
                   )}
-                  <button type="button" className={buttonClass} title="Sil" style={{ color: 'var(--err)' }} onClick={() => remove(item)}>
+                  <button type="button" className={buttonClass} title={L('Sil')} style={{ color: 'var(--err)' }} onClick={() => remove(item)}>
                     <Trash2 size={12} />
                   </button>
                 </td>
@@ -443,9 +444,9 @@ function ItemTable({ value, write, more }: { value: Value; write: (op: string, e
           </tbody>
         </table>
         {value.cursor !== '0' && (
-          <button type="button" className={`${buttonClass} m-2`} onClick={more}>Daha fazla yükle</button>
+          <button type="button" className={`${buttonClass} m-2`} onClick={more}>{L('Daha fazla yükle')}</button>
         )}
-        {value.truncated && <div className="p-2 text-[11.5px]" style={{ color: 'var(--warn)' }}>En yeni 500 kayıt gösteriliyor.</div>}
+        {value.truncated && <div className="p-2 text-[11.5px]" style={{ color: 'var(--warn)' }}>{L('En yeni 500 kayıt gösteriliyor.')}</div>}
       </div>
     </div>
   )
@@ -478,24 +479,24 @@ function NewKey({
 
   return (
     <form onSubmit={create} className="p-4 space-y-2.5 max-w-[640px]">
-      <div className="text-[13px] font-semibold">Yeni anahtar</div>
+      <div className="text-[13px] font-semibold">{L('Yeni anahtar')}</div>
       <div className="flex gap-2">
         <select value={type} onChange={(e) => setType(e.target.value)} className={inputClass} style={inputStyle}>
           {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Anahtar adı (ör. user:1)" className={`${inputClass} flex-1`} style={inputStyle} />
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={L('Anahtar adı (ör. user:1)')} className={`${inputClass} flex-1`} style={inputStyle} />
       </div>
       {(type === 'hash' || type === 'stream') && (
-        <input value={field} onChange={(e) => setField(e.target.value)} placeholder="Alan" className={`${inputClass} w-full`} style={inputStyle} />
+        <input value={field} onChange={(e) => setField(e.target.value)} placeholder={L('Alan')} className={`${inputClass} w-full`} style={inputStyle} />
       )}
       {type === 'zset' && (
-        <input value={score} onChange={(e) => setScore(e.target.value)} placeholder="Skor" className={`${inputClass} w-full`} style={inputStyle} />
+        <input value={score} onChange={(e) => setScore(e.target.value)} placeholder={L('Skor')} className={`${inputClass} w-full`} style={inputStyle} />
       )}
-      <textarea value={value} onChange={(e) => setValue(e.target.value)} placeholder="İlk değer" rows={5} className={`${inputClass} w-full`} style={inputStyle} />
+      <textarea value={value} onChange={(e) => setValue(e.target.value)} placeholder={L('İlk değer')} rows={5} className={`${inputClass} w-full`} style={inputStyle} />
       <div className="flex gap-2 justify-end">
-        <button type="button" className={buttonClass} onClick={onClose}>Vazgeç</button>
+        <button type="button" className={buttonClass} onClick={onClose}>{L('Vazgeç')}</button>
         <button type="submit" disabled={!name} className="px-4 py-1.5 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ background: 'var(--accent-solid)' }}>
-          Oluştur
+          {L('Oluştur')}
         </button>
       </div>
     </form>
@@ -551,7 +552,7 @@ function Console({ base, onRan }: { base: { connectionId: string; database: stri
           }
         }}
         spellCheck={false}
-        placeholder="Komut yazıp Enter'a basın (ör. HGETALL user:1)"
+        placeholder={L('Komut yazıp Enter\'a basın (ör. HGETALL user:1)')}
         className="w-full px-3 py-2 text-[12px] font-mono-sql outline-none border-t"
         style={inputStyle}
       />

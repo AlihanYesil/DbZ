@@ -1,6 +1,7 @@
 // Sorgu sonucundan tek serili grafik. Değerlerin tablo görünümü "Sonuçlar" sekmesidir.
 import { useState } from 'react'
 import { QueryResult } from '../types/db'
+import { L, locale } from '../i18n'
 
 const MAX = 200
 const W = 900
@@ -20,7 +21,7 @@ export function ResultChart({ result, dark }: { result: QueryResult; dark: boole
   const [hover, setHover] = useState<number | null>(null)
 
   if (!numeric.length || !result.rows.length) {
-    return <div className="p-6 text-[12px]" style={{ color: 'var(--text-muted)' }}>Grafik için en az bir sayısal sütun ve bir satır gerekir.</div>
+    return <div className="p-6 text-[12px]" style={{ color: 'var(--text-muted)' }}>{L('Grafik için en az bir sayısal sütun ve bir satır gerekir.')}</div>
   }
 
   const column = numeric.some((n) => n.i === y) ? y : numeric[0].i
@@ -40,7 +41,7 @@ export function ResultChart({ result, dark }: { result: QueryResult; dark: boole
   const px = (i: number) => LEFT + i * step + step / 2
   const bar = Math.max(1, Math.min(48, step - 2))
   const color = dark ? '#3987e5' : '#2a78d6'
-  const format = (v: number) => v.toLocaleString('tr-TR', { maximumFractionDigits: 2 })
+  const format = (v: number) => v.toLocaleString(locale, { maximumFractionDigits: 2 })
   const every = Math.ceil(points.length / 12)
 
   // veri ucu yuvarlak, taban düz
@@ -56,18 +57,18 @@ export function ResultChart({ result, dark }: { result: QueryResult; dark: boole
   return (
     <div className="flex flex-col h-full overflow-auto p-3 gap-2 text-[12px]">
       <div className="flex items-center gap-2 flex-wrap">
-        <label>Etiket <select aria-label="Grafik etiketi" value={x} onChange={(e) => setX(Number(e.target.value))} className="px-2 py-1 rounded-lg border" style={field}>{columns.map((c, i) => <option key={i} value={i}>{c.name}</option>)}</select></label>
-        <label>Değer <select aria-label="Grafik değeri" value={column} onChange={(e) => setY(Number(e.target.value))} className="px-2 py-1 rounded-lg border" style={field}>{numeric.map((n) => <option key={n.i} value={n.i}>{n.c.name}</option>)}</select></label>
-        <select aria-label="Grafik türü" value={kind} onChange={(e) => setKind(e.target.value as 'bar' | 'line')} className="px-2 py-1 rounded-lg border" style={field}>
-          <option value="bar">Sütun</option>
-          <option value="line">Çizgi</option>
+        <label>{L('Etiket')} <select aria-label={L('Grafik etiketi')} value={x} onChange={(e) => setX(Number(e.target.value))} className="px-2 py-1 rounded-lg border" style={field}>{columns.map((c, i) => <option key={i} value={i}>{c.name}</option>)}</select></label>
+        <label>{L('Değer')} <select aria-label={L('Grafik değeri')} value={column} onChange={(e) => setY(Number(e.target.value))} className="px-2 py-1 rounded-lg border" style={field}>{numeric.map((n) => <option key={n.i} value={n.i}>{n.c.name}</option>)}</select></label>
+        <select aria-label={L('Grafik türü')} value={kind} onChange={(e) => setKind(e.target.value as 'bar' | 'line')} className="px-2 py-1 rounded-lg border" style={field}>
+          <option value="bar">{L('Sütun')}</option>
+          <option value="line">{L('Çizgi')}</option>
         </select>
-        {result.rows.length > MAX && <span style={{ color: 'var(--text-dim)' }}>İlk {MAX} satır çiziliyor.</span>}
+        {result.rows.length > MAX && <span style={{ color: 'var(--text-dim)' }}>{L('İlk')} {MAX} {L('satır çiziliyor.')}</span>}
         <span className="ml-auto tabular-nums" style={{ color: 'var(--text-secondary)' }}>
           {hover !== null && points[hover] ? `${points[hover].label}: ${format(points[hover].value)}` : `${columns[column].name}`}
         </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: '100%' }} role="img" aria-label={`${columns[column].name} grafiği`} onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: '100%' }} role="img" aria-label={L('{0} grafiği', columns[column].name)} onMouseLeave={() => setHover(null)}>
         {ticks.map((v) => {
           return (
             <g key={v}>

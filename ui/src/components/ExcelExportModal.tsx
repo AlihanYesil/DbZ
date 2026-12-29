@@ -3,6 +3,7 @@ import { FileSpreadsheet, Loader2, X } from 'lucide-react'
 import { CellValue, ResultColumn } from '../types/db'
 import { saveBinary } from '../lib/saveFile'
 import { buildXlsxAsync } from '../lib/excelAsync'
+import { L, locale } from '../i18n'
 
 interface Data {
   columns: ResultColumn[]
@@ -29,7 +30,7 @@ export function ExcelExportModal({ name, page, loadAll, allOnly, onClose, onToas
     setBusy(true)
     try {
       let count = 0
-      const saved = await saveBinary(`${name}.xlsx`, 'Excel Çalışma Kitabı', '.xlsx', async () => {
+      const saved = await saveBinary(`${name}.xlsx`, L('Excel Çalışma Kitabı'), '.xlsx', async () => {
         const data = all && loadAll ? await loadAll() : page
         count = data.rows.length
         const keep = page.columns.filter((_, i) => picked.has(i)).map((c) => data.columns.findIndex((d) => d.name === c.name))
@@ -40,11 +41,11 @@ export function ExcelExportModal({ name, page, loadAll, allOnly, onClose, onToas
         )
       })
       if (saved) {
-        onToast('success', `${saved} kaydedildi`, `${count.toLocaleString('tr-TR')} satır`)
+        onToast('success', L('{0} kaydedildi', saved), L('{0} satır', count.toLocaleString(locale)))
         onClose()
       }
     } catch (e) {
-      onToast('error', 'Excel dışa aktarılamadı', (e as Error).message)
+      onToast('error', L('Excel dışa aktarılamadı'), (e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -62,9 +63,9 @@ export function ExcelExportModal({ name, page, loadAll, allOnly, onClose, onToas
       <div className="w-full max-w-[440px] max-h-full flex flex-col rounded-2xl animate-pop overflow-hidden text-[12px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
         <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <span className="inline-flex items-center gap-2 text-[14px] font-semibold">
-            <FileSpreadsheet size={16} style={{ color: 'var(--ok)' }} /> Excel'e Aktar
+            <FileSpreadsheet size={16} style={{ color: 'var(--ok)' }} /> {L('Excel\'e Aktar')}
           </span>
-          <button type="button" onClick={onClose} disabled={busy} title="Kapat" className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35">
+          <button type="button" onClick={onClose} disabled={busy} title={L('Kapat')} className="p-1 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35">
             <X size={15} />
           </button>
         </div>
@@ -73,20 +74,20 @@ export function ExcelExportModal({ name, page, loadAll, allOnly, onClose, onToas
           {loadAll && !allOnly && (
             <div className="space-y-1">
               <label className="flex items-center gap-2 cursor-pointer">
-                <input type="radio" checked={all} disabled={busy} onChange={() => setAll(true)} /> Tüm tablo (filtre ve sıralama uygulanır)
+                <input type="radio" checked={all} disabled={busy} onChange={() => setAll(true)} /> {L('Tüm tablo (filtre ve sıralama uygulanır)')}
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
-                <input type="radio" checked={!all} disabled={busy} onChange={() => setAll(false)} /> Yalnızca ekrandaki sayfa ({page.rows.length} satır)
+                <input type="radio" checked={!all} disabled={busy} onChange={() => setAll(false)} /> {L('Yalnızca ekrandaki sayfa (')}{page.rows.length} {L('satır)')}
               </label>
             </div>
           )}
           <div className="space-y-1">
-            {check('Sütun başlıklarını ekle (field adları)', headers, setHeaders)}
-            {check('Sıfırsa boş bırak', blankZero, setBlankZero)}
+            {check(L('Sütun başlıklarını ekle (field adları)'), headers, setHeaders)}
+            {check(L('Sıfırsa boş bırak'), blankZero, setBlankZero)}
           </div>
           <div className="rounded-xl border" style={{ borderColor: 'var(--border)' }}>
             <div className="px-2.5 py-1.5 border-b font-semibold" style={{ borderColor: 'var(--border)' }}>
-              {check(`Tüm sütunlar (${picked.size}/${page.columns.length})`, picked.size === page.columns.length, (v) =>
+              {check(L('Tüm sütunlar ({0}/{1})', picked.size, page.columns.length), picked.size === page.columns.length, (v) =>
                 setPicked(new Set(v ? page.columns.map((_, i) => i) : []))
               )}
             </div>
@@ -109,10 +110,10 @@ export function ExcelExportModal({ name, page, loadAll, allOnly, onClose, onToas
 
         <div className="flex justify-end gap-2 px-4 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
           <button type="button" onClick={onClose} disabled={busy} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35">
-            Vazgeç
+            {L('Vazgeç')}
           </button>
           <button type="button" onClick={save} disabled={busy || picked.size === 0} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent)', color: '#fff' }}>
-            {busy && <Loader2 size={13} className="animate-spin" />} Kaydet
+            {busy && <Loader2 size={13} className="animate-spin" />} {L('Kaydet')}
           </button>
         </div>
       </div>

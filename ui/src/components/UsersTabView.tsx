@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { KeyRound, Loader2, RefreshCw, Trash2, UserPlus, UserRound } from 'lucide-react'
 import { ConnectionProfile, ToastItem } from '../types/db'
 import { createUser, DbUser, dropUser, listRoles, listUsers, setPassword, setRole, UserRole, userKey, UserTarget } from '../lib/users'
+import { L } from '../i18n'
 
 export function UsersTabView({
   connection,
@@ -51,7 +52,7 @@ export function UsersTabView({
     try {
       setRoles(await listRoles(target, u))
     } catch (e) {
-      onToast('error', 'Roller okunamadı', (e as Error).message)
+      onToast('error', L('Roller okunamadı'), (e as Error).message)
     }
   }
 
@@ -64,7 +65,7 @@ export function UsersTabView({
       onToast('success', done)
       return true
     } catch (e) {
-      onToast('error', 'İşlem yapılamadı', (e as Error).message)
+      onToast('error', L('İşlem yapılamadı'), (e as Error).message)
       return false
     } finally {
       setBusy(false)
@@ -73,12 +74,12 @@ export function UsersTabView({
 
   const toggleRole = async (role: UserRole) => {
     if (!user) return
-    await run(role.member ? `${role.label} geri alındı` : `${role.label} verildi`, () => setRole(target, user, role.id, !role.member))
+    await run(role.member ? L('{0} geri alındı', role.label) : L('{0} verildi', role.label), () => setRole(target, user, role.id, !role.member))
     try {
       setRoles(await listRoles(target, user))
       await load()
     } catch (e) {
-      onToast('error', 'Roller okunamadı', (e as Error).message)
+      onToast('error', L('Roller okunamadı'), (e as Error).message)
     }
   }
 
@@ -86,7 +87,7 @@ export function UsersTabView({
     e.preventDefault()
     const name = form.name.trim()
     if (!name || !form.password) return
-    if (await run(`${name} oluşturuldu`, () => createUser(target, name, form.password, form.host.trim() || '%'))) {
+    if (await run(L('{0} oluşturuldu', name), () => createUser(target, name, form.password, form.host.trim() || '%'))) {
       setForm({ name: '', password: '', host: '%' })
       setCreating(false)
     }
@@ -108,9 +109,9 @@ export function UsersTabView({
             }}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium hover:bg-[var(--bg-hover)]"
           >
-            <UserPlus size={13} style={{ color: 'var(--ok)' }} /> Yeni kullanıcı
+            <UserPlus size={13} style={{ color: 'var(--ok)' }} /> {L('Yeni kullanıcı')}
           </button>
-          <button type="button" title="Yenile" onClick={() => void load()} className="ml-auto p-1.5 rounded-lg hover:bg-[var(--bg-hover)]">
+          <button type="button" title={L('Yenile')} onClick={() => void load()} className="ml-auto p-1.5 rounded-lg hover:bg-[var(--bg-hover)]">
             <RefreshCw size={13} />
           </button>
         </div>
@@ -126,7 +127,7 @@ export function UsersTabView({
             >
               <UserRound size={14} className="shrink-0" style={{ color: 'var(--accent)' }} />
               <span className="min-w-0">
-                <span className="block truncate text-[12.5px] font-medium">{u.name || '(adsız)'}</span>
+                <span className="block truncate text-[12.5px] font-medium">{u.name || L('(adsız)')}</span>
                 <span className="block truncate text-[10.5px]" style={{ color: 'var(--text-dim)' }}>{u.info}</span>
               </span>
             </button>
@@ -138,24 +139,24 @@ export function UsersTabView({
       <div className="flex-1 overflow-y-auto p-5">
         {creating ? (
           <form onSubmit={submitCreate} className="max-w-[360px] space-y-3">
-            <h3 className="text-[14px] font-semibold">Yeni kullanıcı</h3>
-            <Field label="Kullanıcı adı">
-              <input autoFocus aria-label="Kullanıcı adı" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={INPUT} style={INPUT_STYLE} />
+            <h3 className="text-[14px] font-semibold">{L('Yeni kullanıcı')}</h3>
+            <Field label={L('Kullanıcı adı')}>
+              <input autoFocus aria-label={L('Kullanıcı adı')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={INPUT} style={INPUT_STYLE} />
             </Field>
-            <Field label="Şifre">
-              <input type="password" autoComplete="new-password" aria-label="Şifre" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={INPUT} style={INPUT_STYLE} />
+            <Field label={L('Şifre')}>
+              <input type="password" autoComplete="new-password" aria-label={L('Şifre')} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={INPUT} style={INPUT_STYLE} />
             </Field>
             {mysql && (
-              <Field label="Bağlanabileceği makine (% = her yer)">
-                <input aria-label="Makine" value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} className={INPUT} style={INPUT_STYLE} />
+              <Field label={L('Bağlanabileceği makine (% = her yer)')}>
+                <input aria-label={L('Makine')} value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} className={INPUT} style={INPUT_STYLE} />
               </Field>
             )}
             <div className="flex gap-2">
               <button type="submit" disabled={busy || !form.name.trim() || !form.password} className={PRIMARY} style={{ background: 'var(--accent-solid)' }}>
-                Oluştur
+                {L('Oluştur')}
               </button>
               <button type="button" onClick={() => setCreating(false)} className="px-3 py-1.5 rounded-lg text-[12px] hover:bg-[var(--bg-hover)]">
-                Vazgeç
+                {L('Vazgeç')}
               </button>
             </div>
           </form>
@@ -171,14 +172,14 @@ export function UsersTabView({
                 onClick={async () => {
                   if (!confirmDrop) return setConfirmDrop(true)
                   setConfirmDrop(false)
-                  if (await run(`${user.name} silindi`, () => dropUser(target, user))) setSelected(null)
+                  if (await run(L('{0} silindi', user.name), () => dropUser(target, user))) setSelected(null)
                   await load()
                 }}
                 onBlur={() => setConfirmDrop(false)}
                 className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold"
                 style={{ color: confirmDrop ? '#fff' : 'var(--err)', background: confirmDrop ? 'var(--err)' : 'var(--err-soft)' }}
               >
-                <Trash2 size={13} /> {confirmDrop ? 'Silmek için tekrar tıkla' : 'Kullanıcıyı sil'}
+                <Trash2 size={13} /> {confirmDrop ? L('Silmek için tekrar tıkla') : L('Kullanıcıyı sil')}
               </button>
             </div>
 
@@ -187,14 +188,14 @@ export function UsersTabView({
                 className="flex items-end gap-2"
                 onSubmit={async (e) => {
                   e.preventDefault()
-                  if (newPassword && (await run('Şifre değiştirildi', () => setPassword(target, user, newPassword)))) setNewPassword('')
+                  if (newPassword && (await run(L('Şifre değiştirildi'), () => setPassword(target, user, newPassword)))) setNewPassword('')
                 }}
               >
-                <Field label="Yeni şifre">
-                  <input type="password" autoComplete="new-password" aria-label="Yeni şifre" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={`${INPUT} w-[260px]`} style={INPUT_STYLE} />
+                <Field label={L('Yeni şifre')}>
+                  <input type="password" autoComplete="new-password" aria-label={L('Yeni şifre')} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={`${INPUT} w-[260px]`} style={INPUT_STYLE} />
                 </Field>
                 <button type="submit" disabled={busy || !newPassword} className={PRIMARY} style={{ background: 'var(--accent-solid)' }}>
-                  <KeyRound size={13} /> Değiştir
+                  <KeyRound size={13} /> {L('Değiştir')}
                 </button>
               </form>
             )}
@@ -215,7 +216,7 @@ export function UsersTabView({
           </div>
         ) : (
           <div className="text-[12.5px]" style={{ color: 'var(--text-dim)' }}>
-            Soldan bir kullanıcı seç ya da yeni kullanıcı ekle.
+            {L('Soldan bir kullanıcı seç ya da yeni kullanıcı ekle.')}
           </div>
         )}
       </div>

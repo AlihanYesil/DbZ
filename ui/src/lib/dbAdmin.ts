@@ -3,6 +3,7 @@ import { CellValue, ConnectionProfile, DbEngine } from '../types/db'
 import { dbQuery } from './dbQuery'
 import { rpc } from './rpc'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 const SYSTEM: Partial<Record<DbEngine, string[]>> = {
   mssql: ['master', 'model', 'msdb', 'tempdb'],
@@ -64,7 +65,7 @@ export async function saveDatabaseSettings(conn: ConnectionProfile, before: Data
 
   if (conn.engine === 'mysql') {
     const word = (s: string) => {
-      if (!/^\w+$/.test(s)) throw new Error(`Geçersiz ad: ${s}`)
+      if (!/^\w+$/.test(s)) throw new Error(L('Geçersiz ad: {0}', s))
       return s
     }
     // karakter kümesi değiştiyse eski karşılaştırma kuralı geçersizdir; kümenin varsayılanı kullanılır
@@ -147,22 +148,22 @@ const mysqlTables = (command: 'ANALYZE' | 'OPTIMIZE' | 'CHECK') => async (conn: 
 }
 
 export function maintenanceTasks(engine: DbEngine): MaintenanceTask[] {
-  const busy = 'Büyük veritabanlarında uzun sürebilir ve çalışırken sorguları yavaşlatabilir.'
+  const busy = L('Büyük veritabanlarında uzun sürebilir ve çalışırken sorguları yavaşlatabilir.')
   if (engine === 'mssql')
     return [
-      { label: 'İstatistikleri güncelle', warning: busy, run: simple(() => 'EXEC sp_updatestats') },
-      { label: 'Bütünlük denetimi (CHECKDB)', warning: busy, run: simple((d) => `DBCC CHECKDB (${d}) WITH NO_INFOMSGS`) },
+      { label: L('İstatistikleri güncelle'), warning: busy, run: simple(() => 'EXEC sp_updatestats') },
+      { label: L('Bütünlük denetimi (CHECKDB)'), warning: busy, run: simple((d) => `DBCC CHECKDB (${d}) WITH NO_INFOMSGS`) },
       {
-        label: "Index'leri yeniden oluştur",
-        warning: `Index yenilenirken tablolar kilitlenir. ${busy}`,
+        label: L('Index\'leri yeniden oluştur'),
+        warning: L('Index yenilenirken tablolar kilitlenir. {0}', busy),
         run: simple(
           () =>
             `DECLARE @sql nvarchar(max) = (SELECT STRING_AGG(CAST(N'ALTER INDEX ALL ON ' + QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) + N' REBUILD;' AS nvarchar(max)), N' ') FROM sys.tables WHERE is_ms_shipped = 0); EXEC sp_executesql @sql`
         ),
       },
       {
-        label: 'Dosyaları küçült (SHRINK)',
-        warning: 'Küçültme index parçalanmasını artırır ve performansı düşürür; yalnızca disk yeri gerçekten gerekiyorsa kullanın.',
+        label: L('Dosyaları küçült (SHRINK)'),
+        warning: L('Küçültme index parçalanmasını artırır ve performansı düşürür; yalnızca disk yeri gerçekten gerekiyorsa kullanın.'),
         run: simple((d) => `DBCC SHRINKDATABASE (${d})`),
       },
     ]
@@ -170,20 +171,20 @@ export function maintenanceTasks(engine: DbEngine): MaintenanceTask[] {
     return [
       { label: 'VACUUM', warning: busy, run: simple(() => 'VACUUM') },
       { label: 'ANALYZE', warning: busy, run: simple(() => 'ANALYZE') },
-      { label: 'REINDEX', warning: `Index yenilenirken tablolar kilitlenir. ${busy}`, run: simple((d) => `REINDEX DATABASE ${d}`) },
+      { label: 'REINDEX', warning: L('Index yenilenirken tablolar kilitlenir. {0}', busy), run: simple((d) => `REINDEX DATABASE ${d}`) },
     ]
   if (engine === 'mysql')
     return [
-      { label: 'Tabloları analiz et', warning: busy, run: mysqlTables('ANALYZE') },
-      { label: 'Tabloları denetle', warning: busy, run: mysqlTables('CHECK') },
-      { label: 'Tabloları iyileştir', warning: `İyileştirme tabloları kilitler. ${busy}`, run: mysqlTables('OPTIMIZE') },
+      { label: L('Tabloları analiz et'), warning: busy, run: mysqlTables('ANALYZE') },
+      { label: L('Tabloları denetle'), warning: busy, run: mysqlTables('CHECK') },
+      { label: L('Tabloları iyileştir'), warning: L('İyileştirme tabloları kilitler. {0}', busy), run: mysqlTables('OPTIMIZE') },
     ]
   if (engine === 'sqlite')
     return [
-      { label: 'VACUUM', warning: 'Dosya yeniden yazılır.', run: simple(() => 'VACUUM') },
+      { label: 'VACUUM', warning: L('Dosya yeniden yazılır.'), run: simple(() => 'VACUUM') },
       { label: 'ANALYZE', warning: busy, run: simple(() => 'ANALYZE') },
       {
-        label: 'Bütünlük denetimi',
+        label: L('Bütünlük denetimi'),
         warning: busy,
         run: async (conn, database) => {
           const rows = await dbQuery(conn.id, database, 'PRAGMA integrity_check')

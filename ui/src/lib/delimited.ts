@@ -1,5 +1,6 @@
 // CSV / TSV / TXT okuma: Excel içe aktarmasıyla aynı Sheet yapısını üretir.
 import type { Sheet } from './sheetRows'
+import { L } from '../i18n'
 
 export type Delimiter = ',' | ';' | '\t' | '|'
 
@@ -58,7 +59,7 @@ export function parseDelimited(text: string, delimiter: Delimiter): string[][] {
       started = true
     }
   }
-  if (quoted) throw new Error('Kapanmamış tırnak var; dosya bozuk ya da ayraç yanlış.')
+  if (quoted) throw new Error(L('Kapanmamış tırnak var; dosya bozuk ya da ayraç yanlış.'))
   if (started) rows.push([...row, value])
   return rows
 }

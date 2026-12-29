@@ -67,6 +67,7 @@ import { sqlHandles } from './lib/sqlFile'
 import { hasUnsavedQuery, loadWorkspace, saveWorkspace } from './lib/workspace'
 import { ImportModal, ImportPreset } from './components/ImportModal'
 import type { TableMenuRequest } from './components/ExplorerSidebar'
+import { L, lang, saveLang } from './i18n'
 
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -173,7 +174,7 @@ export function App() {
 
   const connectConnection = useCallback(async (conn: ConnectionProfile) => {
     const res = await rpc<ConnectionTestResult>('connections.connect', { connectionId: conn.id })
-    if (!res.ok) throw new Error(res.error || 'Bağlantı reddedildi')
+    if (!res.ok) throw new Error(res.error || L('Bağlantı reddedildi'))
     setConnectedIds((prev) => new Set(prev).add(conn.id))
     setLatencyByConn((prev) => ({ ...prev, [conn.id]: res.latencyMs }))
     setActiveConnectionId(conn.id)
@@ -196,7 +197,7 @@ export function App() {
         return
       }
       const id = `q_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`
-      const defaultTitle = title || `Sorgu ${tabs.filter((t) => t.kind === 'query').length + 1}`
+      const defaultTitle = title || L('Sorgu {0}', tabs.filter((t) => t.kind === 'query').length + 1)
       setTabs((prev) => [
         ...prev,
         { id, kind: 'query', title: defaultTitle, connectionId: conn.id, database: targetDb, sql, openedSql: sql },
@@ -257,7 +258,7 @@ export function App() {
 
   const openDebugTab = useCallback((conn: ConnectionProfile, db: string, schema: string, name: string) => {
     const id = `dbg_${conn.id}_${db}_${schema}_${name}`
-    setTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'debug', title: `Ayıkla: ${name}`, connectionId: conn.id, database: db, schema, name }]))
+    setTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'debug', title: L('Ayıkla: {0}', name), connectionId: conn.id, database: db, schema, name }]))
     setActiveTabId(id)
     setActiveConnectionId(conn.id)
   }, [])
@@ -268,7 +269,7 @@ export function App() {
       const tab: WorkspaceTab = {
         id: 'objects',
         kind: 'objects',
-        title: `${{ table: 'Tablolar', view: "View'lar", function: 'Fonksiyonlar' }[objectKind]}: ${schema}`,
+        title: `${{ table: L('Tablolar'), view: "View'lar", function: L('Fonksiyonlar') }[objectKind]}: ${schema}`,
         connectionId: conn.id,
         database: db,
         schema,
@@ -296,9 +297,9 @@ export function App() {
   const lossesOf = (tab: WorkspaceTab) => {
     const inside = (selector: string) => Boolean(document.querySelector(`[data-tab="${CSS.escape(tab.id)}"] ${selector}`))
     return [
-      inside('[data-pending-changes]') ? 'Kaydedilmemiş satır değişiklikleri silinecek.' : '',
-      inside('[data-open-transaction]') ? 'Açık işlem geri alınacak (ROLLBACK).' : '',
-      hasUnsavedQuery(tab, savedQueries) ? 'Kaydedilmemiş sorgu metni silinecek.' : '',
+      inside('[data-pending-changes]') ? L('Kaydedilmemiş satır değişiklikleri silinecek.') : '',
+      inside('[data-open-transaction]') ? L('Açık işlem geri alınacak (ROLLBACK).') : '',
+      hasUnsavedQuery(tab, savedQueries) ? L('Kaydedilmemiş sorgu metni silinecek.') : '',
     ].filter(Boolean)
   }
 
@@ -325,6 +326,19 @@ export function App() {
     const reasons = lossesOf(tab)
     if (reasons.length) setClosing({ ids: [id], reasons })
     else removeTab(id)
+  }
+
+  // Dil değişince sayfa yeniden yüklenir: kaydedilmemiş iş varsa önce o bitirilir
+  const switchLanguage = () => {
+    if (tabs.some((t) => lossesOf(t).length > 0)) {
+      toast('error', L('Dil değiştirilemedi'), L('Önce kaydedilmemiş sekmeleri kaydedin ya da kapatın.'))
+      return
+    }
+    const next = lang === 'tr' ? 'en' : 'tr'
+    saveLang(next)
+    void rpc('app.setLanguage', { language: next })
+      .catch(() => {})
+      .finally(() => location.reload())
   }
 
   // Toplu kapatma: kayıpsız sekmeler hemen kapanır, diğerleri için bir kez sorulur
@@ -371,11 +385,11 @@ export function App() {
       (t) => t.kind !== 'home' && t.connectionId === connectionId && (database === undefined || t.database === database)
     )
     // kaydedilmemiş işi olan sekme kapatılmaz
-    const kept = new Set(affected.filter((t) => lossesOf(t).some((r) => !r.startsWith('Açık işlem'))).map((t) => t.id))
+    const kept = new Set(affected.filter((t) => lossesOf(t).some((r) => !r.startsWith(L('Açık işlem')))).map((t) => t.id))
     const gone = (t: WorkspaceTab) => affected.some((a) => a.id === t.id) && !kept.has(t.id)
     for (const t of affected) void rpc('session.close', { sessionId: t.id }).catch(() => {})
     window.dispatchEvent(new CustomEvent('dbz-sessions-closed', { detail: connectionId }))
-    if (kept.size) toast('info', 'Kaydedilmemiş sekmeler açık bırakıldı')
+    if (kept.size) toast('info', L('Kaydedilmemiş sekmeler açık bırakıldı'))
     setTabs((prev) => prev.filter((t) => !gone(t)))
     if (tabs.some((t) => t.id === activeTabId && gone(t))) setActiveTabId('home')
     setContext(null)
@@ -444,7 +458,7 @@ export function App() {
       next.delete(conn.id)
       return next
     })
-    toast('info', `${conn.name} silindi`)
+    toast('info', L('{0} silindi', conn.name))
   }
 
   const handleSaveQueryConfirm = async () => {
@@ -457,7 +471,7 @@ export function App() {
     })
     setSavedQueries((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)])
     setSaveDialog(null)
-    toast('success', 'Sorgu kaydedildi', saved.name)
+    toast('success', L('Sorgu kaydedildi'), saved.name)
   }
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0]
@@ -480,9 +494,9 @@ export function App() {
   const withTarget = (run: (conn: ConnectionProfile, db: string, schema: string) => void) => {
     const conn = connections.find((c) => c.id === context?.connectionId) ?? activeConn ?? connections[0]
     if (!conn) return setConnModal({ open: true, editing: null })
-    if (conn.engine === 'redis') return toast('info', "Redis'te bu işlem yok", 'Soldan bir SQL veritabanı seçin')
+    if (conn.engine === 'redis') return toast('info', L('Redis\'te bu işlem yok'), L('Soldan bir SQL veritabanı seçin'))
     const db = (context?.connectionId === conn.id ? context.database : '') || conn.database
-    if (!db) return toast('info', 'Önce soldan bir veritabanı seçin')
+    if (!db) return toast('info', L('Önce soldan bir veritabanı seçin'))
     const schema =
       (context?.connectionId === conn.id && context.database === db ? context.schema : undefined) ??
       (conn.engine === 'mssql' ? 'dbo' : conn.engine === 'postgres' ? 'public' : conn.engine === 'oracle' ? conn.username.toUpperCase() : db)
@@ -500,13 +514,13 @@ export function App() {
 
   const toolbar: ToolbarItem[][] = [
     [
-      { id: 'conn', label: 'Bağlantı', icon: Plug, color: 'var(--accent)', onClick: () => setConnModal({ open: true, editing: null }) },
+      { id: 'conn', label: L('Bağlantı'), icon: Plug, color: 'var(--accent)', onClick: () => setConnModal({ open: true, editing: null }) },
       {
         id: 'newQuery',
-        label: 'Yeni Sorgu',
+        label: L('Yeni Sorgu'),
         icon: FilePlus2,
         color: 'var(--pg)',
-        title: 'Yeni sorgu sekmesi (Ctrl+F / Ctrl+T)',
+        title: L('Yeni sorgu sekmesi (Ctrl+F / Ctrl+T)'),
         onClick: () => {
           const conn = connections.find((c) => c.id === context?.connectionId) ?? activeConn ?? connections[0]
           if (conn) openQueryTab(conn, context?.connectionId === conn.id ? context.database : undefined)
@@ -515,64 +529,64 @@ export function App() {
       },
     ],
     [
-      listItem('table', 'Tablo', Table2, 'var(--accent)'),
+      listItem('table', L('Tablo'), Table2, 'var(--accent)'),
       listItem('view', 'View', Eye, 'var(--pg)'),
-      listItem('function', 'Fonksiyon', FunctionSquare, 'var(--ok)'),
+      listItem('function', L('Fonksiyon'), FunctionSquare, 'var(--ok)'),
     ],
     [
       {
         id: 'users',
-        label: 'Kullanıcı',
+        label: L('Kullanıcı'),
         icon: UserRound,
         color: 'var(--warn)',
         active: activeTab.kind === 'users',
         onClick: () =>
           withTarget((conn, database) => {
-            if (conn.engine === 'sqlite') return toast('info', "SQLite'ta kullanıcı yoktur")
-            if (!fullTools(conn.engine)) return toast('info', 'Kullanıcı yönetimi bu veritabanında yok')
-            openSingleTab({ id: 'users', kind: 'users', title: `Kullanıcılar: ${conn.name}`, connectionId: conn.id, database })
+            if (conn.engine === 'sqlite') return toast('info', L('SQLite\'ta kullanıcı yoktur'))
+            if (!fullTools(conn.engine)) return toast('info', L('Kullanıcı yönetimi bu veritabanında yok'))
+            openSingleTab({ id: 'users', kind: 'users', title: L('Kullanıcılar: {0}', conn.name), connectionId: conn.id, database })
           }),
       },
       {
         id: 'others',
-        label: 'Diğer',
+        label: L('Diğer'),
         icon: Wrench,
         color: 'var(--text-muted)',
-        title: "Trigger ve index'ler",
+        title: L('Trigger ve index\'ler'),
         active: activeTab.kind === 'others',
         onClick: () =>
           withTarget((conn, database, schema) =>
-            !fullTools(conn.engine) ? toast('info', 'Bu ekran bu veritabanında yok') : openSingleTab({ id: 'others', kind: 'others', title: `Diğer: ${schema}`, connectionId: conn.id, database, schema })
+            !fullTools(conn.engine) ? toast('info', L('Bu ekran bu veritabanında yok')) : openSingleTab({ id: 'others', kind: 'others', title: L('Diğer: {0}', schema), connectionId: conn.id, database, schema })
           ),
       },
       {
         id: 'backup',
-        label: 'SQL Server Yedek',
+        label: L('SQL Server Yedek'),
         icon: DatabaseBackup,
         color: 'var(--accent)',
         onClick: () =>
           connections.some((c) => c.engine === 'mssql')
             ? setBackupOpen(true)
-            : toast('info', 'Önce bir SQL Server bağlantısı ekleyin'),
+            : toast('info', L('Önce bir SQL Server bağlantısı ekleyin')),
       },
-      { id: 'dump', label: 'SQL Yedek', icon: Save, color: 'var(--accent)', title: 'Tüm veritabanını SQL dosyasına yedekle', onClick: () => setTool('dump') },
-      { id: 'monitor', label: 'İzleme', icon: Activity, color: 'var(--err)', title: 'Sunucu oturumları', onClick: () => setTool('monitor') },
-      { id: 'search', label: 'Ara', icon: SearchIcon, color: 'var(--text-muted)', title: 'Veritabanında değer ara', onClick: () => setTool('search') },
-      { id: 'jobs', label: 'Otomasyon', icon: Clock, color: 'var(--warn)', title: 'Zamanlanmış sorgu ve yedekler', onClick: () => setTool('jobs') },
+      { id: 'dump', label: L('SQL Yedek'), icon: Save, color: 'var(--accent)', title: L('Tüm veritabanını SQL dosyasına yedekle'), onClick: () => setTool('dump') },
+      { id: 'monitor', label: L('İzleme'), icon: Activity, color: 'var(--err)', title: L('Sunucu oturumları'), onClick: () => setTool('monitor') },
+      { id: 'search', label: L('Ara'), icon: SearchIcon, color: 'var(--text-muted)', title: L('Veritabanında değer ara'), onClick: () => setTool('search') },
+      { id: 'jobs', label: L('Otomasyon'), icon: Clock, color: 'var(--warn)', title: L('Zamanlanmış sorgu ve yedekler'), onClick: () => setTool('jobs') },
     ],
     [
-      { id: 'saved', label: 'Sorgu', icon: FileCode2, color: 'var(--warn)', title: 'Kayıtlı sorgular', onClick: () => setHistoryOpen('saved') },
-      { id: 'model', label: 'Model', icon: Network, color: 'var(--warn)', title: 'ER diyagramı', onClick: () => withTarget((c, db, schema) => (c.engine === 'mongodb' ? toast('info', "MongoDB'de ER diyagramı yok") : openDiagramTab(c, db, schema))) },
+      { id: 'saved', label: L('Sorgu'), icon: FileCode2, color: 'var(--warn)', title: L('Kayıtlı sorgular'), onClick: () => setHistoryOpen('saved') },
+      { id: 'model', label: 'Model', icon: Network, color: 'var(--warn)', title: L('ER diyagramı'), onClick: () => withTarget((c, db, schema) => (c.engine === 'mongodb' ? toast('info', L('MongoDB\'de ER diyagramı yok')) : openDiagramTab(c, db, schema))) },
     ],
     [
-      { id: 'sync', label: 'Eşitle', icon: GitCompare, color: 'var(--ok)', title: 'Yapı ve veri eşitleme', onClick: () => setTool('sync') },
-      { id: 'transfer', label: 'Transfer', icon: ArrowLeftRight, color: 'var(--ok)', title: 'Veritabanları arası aktarım', onClick: () => setTransferOpen(true) },
+      { id: 'sync', label: L('Eşitle'), icon: GitCompare, color: 'var(--ok)', title: L('Yapı ve veri eşitleme'), onClick: () => setTool('sync') },
+      { id: 'transfer', label: 'Transfer', icon: ArrowLeftRight, color: 'var(--ok)', title: L('Veritabanları arası aktarım'), onClick: () => setTransferOpen(true) },
       {
         id: 'import',
-        label: 'İçe Aktar',
+        label: L('İçe Aktar'),
         icon: FileSpreadsheet,
         color: 'var(--ok)',
-        title: 'Excel, CSV, JSON ya da XML dosyasından içe aktar',
+        title: L('Excel, CSV, JSON ya da XML dosyasından içe aktar'),
         onClick: () =>
           setImportOpen({
             preset:
@@ -595,7 +609,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            title="Gezgini Göster/Gizle"
+            title={L('Gezgini Göster/Gizle')}
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors"
             style={{ color: 'var(--text-muted)' }}
           >
@@ -623,7 +637,7 @@ export function App() {
           style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
         >
           <span className="inline-flex items-center gap-2">
-            <Command size={12.5} /> Hızlı arama ve komutlar...
+            <Command size={12.5} /> {L('Hızlı arama ve komutlar...')}
           </span>
           <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono-sql" style={{ background: 'var(--bg-elevated)' }}>
             Ctrl+K
@@ -654,7 +668,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setHistoryOpen('history')}
-            title="Sorgu Geçmişi (Ctrl+Shift+H)"
+            title={L('Sorgu Geçmişi (Ctrl+Shift+H)')}
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors"
             style={{ color: 'var(--text-muted)' }}
           >
@@ -664,11 +678,23 @@ export function App() {
           <button
             type="button"
             onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            title={theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
+            title={theme === 'dark' ? L('Açık Tema') : L('Koyu Tema')}
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors"
             style={{ color: 'var(--text-muted)' }}
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={switchLanguage}
+            title={lang === 'tr' ? 'Switch to English' : 'Türkçeye geç'}
+            aria-label={lang === 'tr' ? 'Switch to English' : 'Türkçeye geç'}
+            data-language={lang}
+            className="px-1.5 py-1 rounded-lg text-[11px] font-semibold hover:bg-[var(--bg-hover)] transition-colors"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {lang.toUpperCase()}
           </button>
         </div>
       </header>
@@ -700,7 +726,7 @@ export function App() {
                 onDuplicateConnection={async (conn) => {
                   const copy = await rpc<ConnectionProfile>('connections.duplicate', { id: conn.id })
                   setConnections((prev) => [...prev, copy])
-                  toast('success', 'Bağlantı çoğaltıldı', copy.name)
+                  toast('success', L('Bağlantı çoğaltıldı'), copy.name)
                 }}
                 onDatabaseRemoved={(conn, db) => {
                   const gone = (t: WorkspaceTab) =>
@@ -722,7 +748,7 @@ export function App() {
                   setDatabasesByConn((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== conn.id)))
                   rpc('connections.disconnect', { id: conn.id }).catch(() => {})
                   closeTabsOf(conn.id)
-                  toast('info', `${conn.name} bağlantısı kapatıldı`)
+                  toast('info', L('{0} bağlantısı kapatıldı', conn.name))
                 }}
                 onOpenTable={openTableTab}
                 onOpenQuery={openQueryTab}
@@ -838,7 +864,7 @@ export function App() {
                 if (target) openQueryTab(target)
                 else setConnModal({ open: true, editing: null })
               }}
-              title="Yeni Sorgu Sekmesi (Ctrl+F / Ctrl+T)"
+              title={L('Yeni Sorgu Sekmesi (Ctrl+F / Ctrl+T)')}
               className="p-1.5 rounded-lg ml-1 hover:bg-[var(--bg-hover)] shrink-0"
               style={{ color: 'var(--text-dim)' }}
             >
@@ -856,7 +882,7 @@ export function App() {
                     <HomeLaunchpad
                       onToast={toast}
                       onConnectionsImported={() => {
-                        rpc<ConnectionProfile[]>('connections.list').then(setConnections).catch((e) => toast('error', 'Bağlantılar okunamadı', e.message))
+                        rpc<ConnectionProfile[]>('connections.list').then(setConnections).catch((e) => toast('error', L('Bağlantılar okunamadı'), e.message))
                       }}
                       connections={connections}
                       history={history}
@@ -870,7 +896,7 @@ export function App() {
                           setDatabasesByConn((prev) => ({ ...prev, [c.id]: dbs }))
                           openQueryTab(c, c.database)
                         } catch (e) {
-                          toast('error', `${c.name} bağlanamadı`, (e as Error).message)
+                          toast('error', L('{0} bağlanamadı', c.name), (e as Error).message)
                         }
                       }}
                       onOpenPalette={() => setPaletteOpen(true)}
@@ -906,7 +932,7 @@ export function App() {
                   <div key={tab.id} data-tab={tab.id} className={hidden ? 'hidden' : 'w-full h-full'}>
                     <ObjectsTabView
                       onDebug={(obj) => openDebugTab(conn, tab.database, obj.schema, obj.name)}
-                      onNew={(kind) => openQueryTab(conn, tab.database, template(conn.engine, kind, tab.schema), { view: 'Yeni view', function: 'Yeni fonksiyon', procedure: 'Yeni prosedür' }[kind])}
+                      onNew={(kind) => openQueryTab(conn, tab.database, template(conn.engine, kind, tab.schema), { view: L('Yeni view'), function: L('Yeni fonksiyon'), procedure: L('Yeni prosedür') }[kind])}
                       version={objectsVersion}
                       onMenu={(obj, x, y) => setTableMenuRequest({ conn, database: tab.database, obj, x, y })}
                       connection={conn}
@@ -919,7 +945,7 @@ export function App() {
                           const code = await routineDefinition(conn.id, tab.database, conn.engine, obj.schema, obj.name, obj.kind)
                           openQueryTab(conn, tab.database, code, obj.name)
                         } catch (e) {
-                          toast('error', `${obj.name} açılamadı`, (e as Error).message)
+                          toast('error', L('{0} açılamadı', obj.name), (e as Error).message)
                         }
                       }}
                     />
@@ -1096,7 +1122,7 @@ export function App() {
             })
             setActiveConnectionId(saved.id)
             setConnModal({ open: false, editing: null })
-            toast('success', 'Bağlantı kaydedildi', saved.name)
+            toast('success', L('Bağlantı kaydedildi'), saved.name)
           }}
         />
       )}
@@ -1115,9 +1141,9 @@ export function App() {
               await connectConnection(c)
               const dbs = await rpc<DatabaseInfo[]>('schema.databases', { connectionId: c.id })
               setDatabasesByConn((prev) => ({ ...prev, [c.id]: dbs }))
-              toast('success', `${c.name} bağlandı`)
+              toast('success', L('{0} bağlandı', c.name))
             } catch (e) {
-              toast('error', `${c.name} bağlanamadı`, (e as Error).message)
+              toast('error', L('{0} bağlanamadı', c.name), (e as Error).message)
             }
           }}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -1138,7 +1164,7 @@ export function App() {
           onClearHistory={async () => {
             await rpc('history.clear')
             setHistory([])
-            toast('info', 'Sorgu geçmişi temizlendi')
+            toast('info', L('Sorgu geçmişi temizlendi'))
           }}
           onDeleteSaved={async (id) => {
             await rpc('saved.delete', { id })
@@ -1150,12 +1176,12 @@ export function App() {
       {closing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade" style={{ background: 'rgba(3,6,12,0.65)', backdropFilter: 'blur(6px)' }}>
           <div role="alertdialog" className="w-full max-w-[420px] rounded-2xl p-5 space-y-3 animate-pop text-[12.5px]" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}>
-            <h3 className="text-[15px] font-semibold">Sekme kapatılsın mı?</h3>
+            <h3 className="text-[15px] font-semibold">{L('Sekme kapatılsın mı?')}</h3>
             {closing.reasons.map((r) => (
               <div key={r} style={{ color: 'var(--err)' }}>{r}</div>
             ))}
             <div className="flex justify-end gap-2">
-              <button type="button" autoFocus onClick={() => setClosing(null)} className="px-3.5 py-1.5 rounded-xl text-[12px] hover:bg-[var(--bg-hover)]">Vazgeç</button>
+              <button type="button" autoFocus onClick={() => setClosing(null)} className="px-3.5 py-1.5 rounded-xl text-[12px] hover:bg-[var(--bg-hover)]">{L('Vazgeç')}</button>
               <button
                 type="button"
                 onClick={() => {
@@ -1165,7 +1191,7 @@ export function App() {
                 className="px-4 py-1.5 rounded-xl text-[12px] font-semibold text-white"
                 style={{ background: 'var(--err)' }}
               >
-                Kapat
+                {L('Kapat')}
               </button>
             </div>
           </div>
@@ -1183,11 +1209,11 @@ export function App() {
             const tab = tabs.find((t) => t.id === tabMenu.id)
             const conn = tab && tab.kind !== 'home' ? connections.find((c) => c.id === tab.connectionId) : undefined
             return [
-              { label: 'Kapat', run: () => closeTab(tabMenu.id) },
-              { label: 'Diğerlerini Kapat', disabled: all.length < 2, run: () => closeMany(all.filter((id) => id !== tabMenu.id)) },
-              { label: 'Sağdakileri Kapat', disabled: at >= all.length - 1, run: () => closeMany(all.slice(at + 1)) },
-              { label: 'Tümünü Kapat', run: () => closeMany(all) },
-              ...(tab?.kind === 'query' && conn ? [{ label: 'Sekmeyi Çoğalt', run: () => void openQueryTab(conn, tab.database, tab.sql, `${tab.title} (kopya)`) }] : []),
+              { label: L('Kapat'), run: () => closeTab(tabMenu.id) },
+              { label: L('Diğerlerini Kapat'), disabled: all.length < 2, run: () => closeMany(all.filter((id) => id !== tabMenu.id)) },
+              { label: L('Sağdakileri Kapat'), disabled: at >= all.length - 1, run: () => closeMany(all.slice(at + 1)) },
+              { label: L('Tümünü Kapat'), run: () => closeMany(all) },
+              ...(tab?.kind === 'query' && conn ? [{ label: L('Sekmeyi Çoğalt'), run: () => void openQueryTab(conn, tab.database, tab.sql, L('{0} (kopya)', tab.title)) }] : []),
             ]
           })()}
         />
@@ -1196,19 +1222,19 @@ export function App() {
       {saveDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade" style={{ background: 'rgba(3,6,12,0.65)', backdropFilter: 'blur(6px)' }} onClick={() => setSaveDialog(null)}>
           <div className="w-full max-w-[380px] rounded-2xl p-5 space-y-4 animate-pop" style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }} onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-[15px] font-semibold">Sorguyu Kaydet</h3>
+            <h3 className="text-[15px] font-semibold">{L('Sorguyu Kaydet')}</h3>
             <input
               autoFocus
               value={saveDialog.name}
               onChange={(e) => setSaveDialog({ ...saveDialog, name: e.target.value })}
               onKeyDown={(e) => e.key === 'Enter' && handleSaveQueryConfirm()}
-              placeholder="Sorgu adı..."
+              placeholder={L('Sorgu adı...')}
               className="w-full px-3 py-2 rounded-xl text-[13px] outline-none border focus:border-[var(--accent)]"
               style={{ background: 'var(--bg-editor)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setSaveDialog(null)} className="px-3.5 py-1.5 rounded-xl text-[12px] hover:bg-[var(--bg-hover)]">Vazgeç</button>
-              <button type="button" onClick={handleSaveQueryConfirm} className="px-4 py-1.5 rounded-xl text-[12px] font-semibold text-white" style={{ background: 'var(--accent-solid)' }}>Kaydet</button>
+              <button type="button" onClick={() => setSaveDialog(null)} className="px-3.5 py-1.5 rounded-xl text-[12px] hover:bg-[var(--bg-hover)]">{L('Vazgeç')}</button>
+              <button type="button" onClick={handleSaveQueryConfirm} className="px-4 py-1.5 rounded-xl text-[12px] font-semibold text-white" style={{ background: 'var(--accent-solid)' }}>{L('Kaydet')}</button>
             </div>
           </div>
         </div>

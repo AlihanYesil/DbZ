@@ -3,6 +3,7 @@ import { CellValue, DbEngine, QueryResult, ResultColumn } from '../types/db'
 import { rpc } from './rpc'
 import { dbQuery } from './dbQuery'
 import { quoteIdent } from './utils'
+import { L } from '../i18n'
 
 export interface ColumnProfile {
   name: string
@@ -36,7 +37,7 @@ export async function profileColumns(t: ProfileTarget): Promise<ResultColumn[]> 
     noHistory: true,
     requestId: `profile_${Date.now()}`,
   })
-  if (!res.ok) throw new Error(res.error || 'Sütunlar okunamadı')
+  if (!res.ok) throw new Error(res.error || L('Sütunlar okunamadı'))
   return res.columns
 }
 

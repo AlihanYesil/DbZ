@@ -9,6 +9,7 @@ import {
   isMysqlBinary, mysqlCreateTable, mysqlModule, mysqlModuleExists, mysqlSelectExpr, mysqlToMssql, mysqlToPg,
   mysqlTriggers, readMysqlTable, toMysqlType, withoutCollation,
 } from './transferMysql'
+import { L, locale } from '../i18n'
 
 export interface Endpoint {
   connectionId: string
@@ -60,7 +61,7 @@ async function run(ep: Endpoint, sql: string, maxRows = 100000): Promise<CellVal
     maxRows,
     requestId: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
   })
-  if (!res.ok) throw new Error(res.error || 'Sorgu başarısız')
+  if (!res.ok) throw new Error(res.error || L('Sorgu başarısız'))
   return res.rows
 }
 
@@ -509,7 +510,7 @@ async function copyRows(
     if (!t || t.computed !== null || (dst.engine === 'mssql' && t.type === 'timestamp')) return []
     return [{ s, t }]
   })
-  if (pairs.length === 0) throw new Error('Kaynak ve hedefte ortak sütun yok')
+  if (pairs.length === 0) throw new Error(L('Kaynak ve hedefte ortak sütun yok'))
 
   const pk = source.keys.find((k) => k.kind === 'primary')
   const order = pk
@@ -607,7 +608,7 @@ export async function readModule(src: Endpoint, o: TransferObject): Promise<Modu
   if (e === 'mssql') {
     const name = full(o.schema, o.name, e)
     const rows = await run(src, `SELECT definition FROM sys.sql_modules WHERE object_id = OBJECT_ID(${str(name, e)})`)
-    if (!rows[0]?.[0]) throw new Error('Tanım okunamadı (şifreli veya yetki yok)')
+    if (!rows[0]?.[0]) throw new Error(L('Tanım okunamadı (şifreli veya yetki yok)'))
     const keyword = o.kind === 'procedure' ? 'PROCEDURE' : o.kind === 'function' ? 'FUNCTION' : 'VIEW'
     return {
       label,
@@ -636,7 +637,7 @@ export async function readModule(src: Endpoint, o: TransferObject): Promise<Modu
     WHERE n.nspname = ${str(o.schema, e)} AND p.prokind IN ('f', 'p')
       AND (p.proname = ${str(o.name, e)} OR p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' = ${str(o.name, e)})`
   )
-  if (!rows[0]) throw new Error('Tanım bulunamadı')
+  if (!rows[0]) throw new Error(L('Tanım bulunamadı'))
   const [definition, proname, args, kind] = rows[0].map(text)
   const signature = `${full(o.schema, proname, e)}(${args})`
   return {
@@ -738,12 +739,12 @@ export async function transfer(
   }
 
   try {
-    if (await isSameDatabase(src, dst)) throw new Error('Kaynak ve hedef aynı veritabanı olamaz.')
+    if (await isSameDatabase(src, dst)) throw new Error(L('Kaynak ve hedef aynı veritabanı olamaz.'))
 
     const meta = new Map<string, Table>()
     const key = (s: string, n: string) => `${s}.${n}`.toLowerCase()
     for (const t of tables) {
-      await step(`${t.schema}.${t.name} yapısı okunuyor`, async () => {
+      await step(L('{0}.{1} yapısı okunuyor', t.schema, t.name), async () => {
         meta.set(key(t.schema, t.name), await readTable(src, t.schema, t.name))
       })
     }
@@ -765,7 +766,7 @@ export async function transfer(
 
     const schemas = dst.engine === 'mysql' ? [] : [...ordered.map((t) => t.targetSchema), ...(same ? others.map((o) => o.schema) : [])]
     for (const schema of new Set(schemas)) {
-      await step(`${schema} şeması`, async () => {
+      await step(L('{0} şeması', schema), async () => {
         await run(
           dst,
           dst.engine === 'mssql'
@@ -787,7 +788,7 @@ export async function transfer(
       if (options.dropExisting) {
         // Önce silinecek tabloların kendi FK'leri kaldırılır, sonra tablolar ters sırayla silinir
         for (const t of existing) {
-          await step(`${t.targetSchema}.${t.name} foreign key'leri kaldırılıyor`, async () => {
+          await step(L('{0}.{1} foreign key\'leri kaldırılıyor', t.targetSchema, t.name), async () => {
             const target = await readTable(dst, t.targetSchema, t.name)
             for (const f of target.foreignKeys) {
               const what = dst.engine === 'mysql' ? 'FOREIGN KEY' : 'CONSTRAINT'
@@ -796,7 +797,7 @@ export async function transfer(
           })
         }
         for (const t of [...existing].reverse()) {
-          const ok = await step(`${t.targetSchema}.${t.name} siliniyor`, async () => {
+          const ok = await step(L('{0}.{1} siliniyor', t.targetSchema, t.name), async () => {
             await run(dst, `DROP TABLE ${full(t.targetSchema, t.name, dst.engine)}`)
           })
           if (!ok) skipped.add(key(t.schema, t.name))
@@ -805,14 +806,14 @@ export async function transfer(
         for (const t of existing) {
           skipped.add(key(t.schema, t.name))
           done++
-          hooks.log('warn', `${t.targetSchema}.${t.name} hedefte zaten var, atlandı`)
+          hooks.log('warn', L('{0}.{1} hedefte zaten var, atlandı', t.targetSchema, t.name))
         }
       }
 
       for (const t of ordered) {
         const k = key(t.schema, t.name)
         if (skipped.has(k)) continue
-        const ok = await step(`${t.targetSchema}.${t.name} oluşturuluyor`, async () => {
+        const ok = await step(L('{0}.{1} oluşturuluyor', t.targetSchema, t.name), async () => {
           if (same && dst.engine === 'mysql') {
             const ddl = await mysqlCreateTable((sql) => run(src, sql), t.schema, t.name)
             // MySQL ↔ MariaDB arasında bilinmeyen collation olursa hedefin varsayılanı kullanılır
@@ -831,16 +832,16 @@ export async function transfer(
       if (skipped.has(k)) continue
       let copied = 0
       const ok = options.copyData
-        ? await step(`${t.schema}.${t.name} verisi aktarılıyor`, async () => {
+        ? await step(L('{0}.{1} verisi aktarılıyor', t.schema, t.name), async () => {
             await copyRows(src, dst, t, meta.get(k)!, (n) => {
               copied += n
               totalRows += n
-              report(`${t.schema}.${t.name}: ${copied.toLocaleString('tr-TR')} satır`)
+              report(L('{0}.{1}: {2} satır', t.schema, t.name, copied.toLocaleString(locale)))
             }, hooks)
           })
         : true
       done++
-      if (ok) hooks.log('ok', `${t.targetSchema}.${t.name}${options.copyData ? `: ${copied.toLocaleString('tr-TR')} satır` : ' oluşturuldu'}`)
+      if (ok) hooks.log('ok', `${t.targetSchema}.${t.name}${options.copyData ? L(': {0} satır', copied.toLocaleString(locale)) : L(' oluşturuldu')}`)
     }
 
     // MySQL → MySQL: index'ler tablo tanımıyla birlikte oluşturuldu
@@ -850,7 +851,7 @@ export async function transfer(
         for (const k of table.keys.filter((k) => k.kind === 'index' || k.definition === 'index')) {
           const sql = indexSql(k, src.engine, dst.engine, t.targetSchema, t.name)
           if (!sql) {
-            hooks.log('warn', `${t.name}: ${k.name} index'i dönüştürülemedi, atlandı`)
+            hooks.log('warn', L('{0}: {1} index\'i dönüştürülemedi, atlandı', t.name, k.name))
             continue
           }
           await step(`${t.name} index ${k.name}`, async () => {
@@ -878,18 +879,18 @@ export async function transfer(
 
     if (others.length && !same) {
       done += others.length
-      hooks.log('warn', `View / function / procedure farklı veritabanı sistemleri arasında aktarılamaz (${others.length} nesne atlandı)`)
+      hooks.log('warn', L('View / function / procedure farklı veritabanı sistemleri arasında aktarılamaz ({0} nesne atlandı)', others.length))
     } else if (others.length) {
       const order: ObjectKind[] = ['function', 'view', 'matview', 'procedure']
       let pending: Module[] = []
       for (const o of [...others].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))) {
-        await step(`${o.schema}.${o.name} tanımı okunuyor`, async () => {
+        await step(L('{0}.{1} tanımı okunuyor', o.schema, o.name), async () => {
           const m = await readModule(src, o)
           if (dst.engine === 'mysql') m.exists = mysqlModuleExists(o.kind === 'matview' ? 'view' : o.kind, dst.database, o.name)
           if (on((await run(dst, m.exists))[0][0])) {
             if (!options.dropExisting) {
               done++
-              hooks.log('warn', `${m.label} hedefte zaten var, atlandı`)
+              hooks.log('warn', L('{0} hedefte zaten var, atlandı', m.label))
               return
             }
             await run(dst, m.drop)
@@ -904,7 +905,7 @@ export async function transfer(
         progressed = false
         for (const m of [...pending]) {
           if (hooks.cancelled()) throw new Cancelled()
-          report(`${m.label} oluşturuluyor`)
+          report(L('{0} oluşturuluyor', m.label))
           try {
             await run(dst, m.create)
             pending = pending.filter((x) => x !== m)
@@ -926,13 +927,13 @@ export async function transfer(
     // Trigger'lar veri yazıldıktan sonra eklenir
     if (options.triggers && same) {
       for (const t of ordered.filter((t) => created.has(key(t.schema, t.name)))) {
-        await step(`${t.name} trigger'ları`, async () => {
+        await step(L('{0} trigger\'ları', t.name), async () => {
           for (const sql of await readTriggers(src, t.schema, t.name)) await run(dst, sql)
         })
       }
     }
 
-    report('Tamamlandı')
+    report(L('Tamamlandı'))
     return { errors, rows: totalRows, cancelled: false }
   } catch (e) {
     if (e instanceof Cancelled) {

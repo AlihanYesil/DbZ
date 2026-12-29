@@ -1,5 +1,6 @@
 import { CellValue, ColumnInfo, ResultColumn } from '../types/db'
 import { coerceDraft } from '../lib/values'
+import { L } from '../i18n'
 
 interface RecordFormProps {
   columns: ResultColumn[]
@@ -18,7 +19,7 @@ export function RecordForm({ columns, meta, record, recordKey, changed, readOnly
   if (!record) {
     return (
       <div className="flex items-center justify-center h-full text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-        Gösterilecek kayıt yok
+        {L('Gösterilecek kayıt yok')}
       </div>
     )
   }
@@ -26,7 +27,7 @@ export function RecordForm({ columns, meta, record, recordKey, changed, readOnly
     <div className="h-full overflow-auto p-4">
       {deleted && (
         <div className="mb-3 px-3 py-1.5 rounded-lg text-[12px]" style={{ background: 'var(--err-soft)', color: 'var(--err)' }}>
-          Bu kayıt silinmek üzere işaretli. Kaydedince silinir.
+          {L('Bu kayıt silinmek üzere işaretli. Kaydedince silinir.')}
         </div>
       )}
       <div className="grid gap-x-3 gap-y-1.5 max-w-[860px]" style={{ gridTemplateColumns: 'minmax(120px, 220px) 1fr auto' }}>
@@ -67,7 +68,7 @@ export function RecordForm({ columns, meta, record, recordKey, changed, readOnly
                 type="button"
                 disabled={locked || value === null || info?.isNullable === false}
                 onClick={() => onChange(col.name, null)}
-                title="Alanı NULL yap"
+                title={L('Alanı NULL yap')}
                 className="self-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold hover:bg-[var(--bg-hover)] disabled:opacity-25"
                 style={{ color: 'var(--text-muted)' }}
               >

@@ -8,6 +8,7 @@ import { dbQuery } from '../lib/dbQuery'
 import { valueProblem } from '../lib/values'
 import { Name, parseEditableSelect } from '../lib/editableQuery'
 import { DataGrid, deleteRows, RowRef } from './DataGrid'
+import { L } from '../i18n'
 
 export interface EditTarget {
   database: string
@@ -24,7 +25,7 @@ export type TargetState = { target: EditTarget } | { reason: string }
 /** Sorgunun hangi tabloya yazılabileceğini bulur; bulunamazsa nedenini söyler. */
 export async function findEditTarget(conn: ConnectionProfile, database: string, sql: string, result: QueryResult): Promise<TargetState> {
   const source = parseEditableSelect(sql)
-  if (!source) return { reason: 'Salt okunur: yalnızca tek tablodan, takma ad ve hesaplama olmadan okuyan sorgular düzenlenebilir.' }
+  if (!source) return { reason: L('Salt okunur: yalnızca tek tablodan, takma ad ve hesaplama olmadan okuyan sorgular düzenlenebilir.') }
   const e = conn.engine
   // PostgreSQL tırnaksız adları küçük harfe çevirir; diğerleri büyük/küçük harfe bakmaz
   const matches = (actual: string, typed: Name) =>
@@ -41,21 +42,21 @@ export async function findEditTarget(conn: ConnectionProfile, database: string, 
   const found = (await rpc<SchemaInfo[]>('schema.schemas', base)).find((s) => matches(s.name, wanted))
   const object =
     found && (await rpc<DbObjectInfo[]>('schema.objects', { ...base, schema: found.name })).find((o) => matches(o.name, source.table))
-  if (!found || !object || object.kind !== 'table') return { reason: 'Salt okunur: kaynak bir tablo değil (view ya da bulunamayan nesne).' }
+  if (!found || !object || object.kind !== 'table') return { reason: L('Salt okunur: kaynak bir tablo değil (view ya da bulunamayan nesne).') }
 
   const structure = await rpc<TableStructure>('schema.tableStructure', { ...base, schema: found.name, table: object.name })
   const pkCols = structure.columns.filter((c) => c.isPrimaryKey).map((c) => c.name)
-  if (!pkCols.length) return { reason: `Salt okunur: ${object.name} tablosunda birincil anahtar yok.` }
+  if (!pkCols.length) return { reason: L('Salt okunur: {0} tablosunda birincil anahtar yok.', object.name) }
 
   const columns: QueryResult['columns'] = []
   for (const c of result.columns) {
     const same = structure.columns.filter((s) => s.name === c.name)
     const real = same.length ? same : structure.columns.filter((s) => s.name.toLowerCase() === c.name.toLowerCase())
-    if (real.length !== 1 || columns.some((x) => x.name === real[0].name)) return { reason: `Salt okunur: "${c.name}" sütunu tabloya bağlanamadı.` }
+    if (real.length !== 1 || columns.some((x) => x.name === real[0].name)) return { reason: L('Salt okunur: "{0}" sütunu tabloya bağlanamadı.', c.name) }
     columns.push({ ...c, name: real[0].name })
   }
   const missing = pkCols.filter((k) => !columns.some((c) => c.name === k))
-  if (missing.length) return { reason: `Salt okunur: düzenlemek için sorguya birincil anahtarı ekleyin (${missing.join(', ')}).` }
+  if (missing.length) return { reason: L('Salt okunur: düzenlemek için sorguya birincil anahtarı ekleyin ({0}).', missing.join(', ')) }
   return { target: { database, schema: found.name, table: object.name, structure, pkCols, columns } }
 }
 
@@ -137,8 +138,8 @@ export function ResultEditor({
       const rowKeys = (row: number) => Object.fromEntries(target.pkCols.map((k) => [k, original(row, k)]))
       const updates = Object.entries(pending.updates).filter(([i]) => !pending.deletes.has(Number(i)))
       const rows = [
-        ...updates.map(([i, values]) => ({ label: `Satır ${Number(i) + 1}`, values })),
-        ...pending.inserts.map((values, i) => ({ label: `Yeni satır ${i + 1}`, values })),
+        ...updates.map(([i, values]) => ({ label: L('Satır {0}', Number(i) + 1), values })),
+        ...pending.inserts.map((values, i) => ({ label: L('Yeni satır {0}', i + 1), values })),
       ]
       for (const { label, values } of rows) {
         for (const [name, value] of Object.entries(values)) {
@@ -161,8 +162,8 @@ export function ResultEditor({
         }
         const res = await rpc<DataChangesResult>('table.applyChanges', { ...payload, previewOnly })
         if (previewOnly) return setPreviewSql(res.previewSql ?? '')
-        if (!res.ok) return setError(res.error ?? 'Bilinmeyen hata')
-        onToast('success', 'Değişiklikler kaydedildi', `${payload.inserts.length} eklendi, ${payload.updates.length} güncellendi, ${payload.deletes.length} silindi`)
+        if (!res.ok) return setError(res.error ?? L('Bilinmeyen hata'))
+        onToast('success', L('Değişiklikler kaydedildi'), L('{0} eklendi, {1} güncellendi, {2} silindi', payload.inserts.length, payload.updates.length, payload.deletes.length))
         await onSaved()
       } catch (e) {
         setError((e as Error).message)
@@ -200,7 +201,7 @@ export function ResultEditor({
     const after = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || blocked || e.defaultPrevented || !rootRef.current?.offsetParent || !keys.current.count) return
       keys.current.discard()
-      onToast('info', 'Bekleyen değişiklikler geri alındı')
+      onToast('info', L('Bekleyen değişiklikler geri alındı'))
     }
     window.addEventListener('keydown', before, true)
     window.addEventListener('keydown', after)
@@ -213,7 +214,7 @@ export function ResultEditor({
   return (
     <div ref={rootRef} className="flex flex-col h-full overflow-hidden" data-pending-changes={count || undefined}>
       <div className="flex items-center gap-1.5 px-3 py-1 border-b shrink-0 text-[11.5px]" style={{ borderColor: 'var(--border)', background: 'var(--bg-chrome)' }}>
-        <Button onClick={addRow} icon={<Plus size={12} />}>Yeni satır</Button>
+        <Button onClick={addRow} icon={<Plus size={12} />}>{L('Yeni satır')}</Button>
         <Button
           disabled={!selected && selectedRows.length < 2}
           onClick={() =>
@@ -223,16 +224,16 @@ export function ResultEditor({
           }
           icon={<Trash2 size={12} />}
         >
-          Satırı sil
+          {L('Satırı sil')}
         </Button>
         <span className="font-mono-sql truncate" style={{ color: 'var(--text-dim)' }}>{target.schema}.{target.table}</span>
         {count > 0 && (
           <div className="ml-auto flex items-center gap-1.5">
-            <span style={{ color: 'var(--warn)' }}>{count} bekleyen değişiklik</span>
+            <span style={{ color: 'var(--warn)' }}>{count} {L('bekleyen değişiklik')}</span>
             <Button onClick={() => void save(true)} disabled={saving} icon={null}>SQL</Button>
-            <Button onClick={discard} disabled={saving} icon={<RotateCcw size={12} />}>Geri al</Button>
+            <Button onClick={discard} disabled={saving} icon={<RotateCcw size={12} />}>{L('Geri al')}</Button>
             <button type="button" onClick={() => void save(false)} disabled={saving} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-white disabled:opacity-50" style={{ background: 'var(--accent-solid)' }}>
-              {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Kaydet
+              {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} {L('Kaydet')}
             </button>
           </div>
         )}
@@ -240,7 +241,7 @@ export function ResultEditor({
       {error && (
         <div className="flex items-start gap-2 px-3 py-1.5 text-[12px] shrink-0" style={{ background: 'var(--err-soft)', color: 'var(--err)' }}>
           <span className="flex-1 select-text break-words">{error}</span>
-          <button type="button" title="Kapat" onClick={() => setError(null)}><X size={13} /></button>
+          <button type="button" title={L('Kapat')} onClick={() => setError(null)}><X size={13} /></button>
         </div>
       )}
       <div className="flex-1 min-h-0">

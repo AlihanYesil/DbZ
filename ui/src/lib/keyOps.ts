@@ -1,6 +1,7 @@
 // İndeks ve yabancı anahtar ekleme / silme SQL'i.
 import { DbEngine } from '../types/db'
 import { quoteIdent, sqlString } from './utils'
+import { L } from '../i18n'
 
 export interface KeyTable {
   engine: DbEngine
@@ -49,7 +50,7 @@ export function dropIndexSql(t: KeyTable, name: string, isConstraint: boolean): 
 }
 
 export function addForeignKeySql(t: KeyTable, fk: NewForeignKey): string {
-  if (t.engine === 'sqlite') throw new Error('SQLite, var olan tabloya yabancı anahtar eklemeyi desteklemez')
+  if (t.engine === 'sqlite') throw new Error(L('SQLite, var olan tabloya yabancı anahtar eklemeyi desteklemez'))
   const actions = [
     fk.onDelete !== 'NO ACTION' ? ` ON DELETE ${fk.onDelete}` : '',
     fk.onUpdate !== 'NO ACTION' ? ` ON UPDATE ${fk.onUpdate}` : '',
@@ -58,6 +59,6 @@ export function addForeignKeySql(t: KeyTable, fk: NewForeignKey): string {
 }
 
 export function dropForeignKeySql(t: KeyTable, name: string): string {
-  if (t.engine === 'sqlite') throw new Error('SQLite, var olan tablodan yabancı anahtar silmeyi desteklemez')
+  if (t.engine === 'sqlite') throw new Error(L('SQLite, var olan tablodan yabancı anahtar silmeyi desteklemez'))
   return `ALTER TABLE ${full(t)} DROP ${t.engine === 'mysql' ? 'FOREIGN KEY' : 'CONSTRAINT'} ${q(name, t)};`
 }

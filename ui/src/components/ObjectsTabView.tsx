@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Bug, Eye, FunctionSquare, Layers, LayoutList, List,
 import { ConnectionProfile, DbObjectInfo, ObjectListKind } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { formatBytes } from '../lib/utils'
+import { L, locale } from '../i18n'
 
 // Navicat'teki "Nesneler" görünümü: bir şemanın tabloları ya da view'ları liste halinde
 
@@ -90,15 +91,15 @@ export function ObjectsTabView({
 
   const has = (key: 'estimatedRows' | 'sizeBytes' | 'comment') => (objects ?? []).some((o) => o[key] != null)
   const columns: { key: SortKey; label: string; className: string }[] = [
-    { key: 'name', label: 'Ad', className: 'w-[360px]' },
-    ...(has('estimatedRows') ? [{ key: 'estimatedRows' as const, label: 'Satır', className: 'w-[130px] justify-end' }] : []),
-    ...(has('sizeBytes') ? [{ key: 'sizeBytes' as const, label: 'Boyut', className: 'w-[110px] justify-end' }] : []),
-    ...(has('comment') ? [{ key: 'comment' as const, label: 'Açıklama', className: 'flex-1' }] : []),
+    { key: 'name', label: L('Ad'), className: 'w-[360px]' },
+    ...(has('estimatedRows') ? [{ key: 'estimatedRows' as const, label: L('Satır'), className: 'w-[130px] justify-end' }] : []),
+    ...(has('sizeBytes') ? [{ key: 'sizeBytes' as const, label: L('Boyut'), className: 'w-[110px] justify-end' }] : []),
+    ...(has('comment') ? [{ key: 'comment' as const, label: L('Açıklama'), className: 'flex-1' }] : []),
   ]
 
   const current = shown.find((o) => o.name === selected)
   const Icon = { table: Table2, view: Eye, function: FunctionSquare }[objectKind]
-  const noun = { table: 'tablo', view: 'view', function: 'fonksiyon / prosedür' }[objectKind]
+  const noun = { table: L('tablo'), view: 'view', function: L('fonksiyon / prosedür') }[objectKind]
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && current) {
@@ -145,32 +146,32 @@ export function ObjectsTabView({
     <div className="flex flex-col h-full w-full overflow-hidden" style={{ background: 'var(--bg-surface)' }}>
       <div className="flex items-center gap-1.5 px-3 py-2 border-b shrink-0" style={{ borderColor: 'var(--border)' }}>
         <ToolButton disabled={!current} onClick={() => current && onOpen(current, 'data')} icon={<Icon size={13} />}>
-          Aç
+          {L('Aç')}
         </ToolButton>
         {objectKind !== 'function' && (
           <ToolButton disabled={!current} onClick={() => current && onOpen(current, 'structure')} icon={<Layers size={13} />}>
-            Yapı
+            {L('Yapı')}
           </ToolButton>
         )}
         {objectKind === 'view' && connection.engine !== 'mongodb' && (
-          <ToolButton disabled={false} onClick={() => onNew('view')} icon={<Eye size={13} />}>Yeni View</ToolButton>
+          <ToolButton disabled={false} onClick={() => onNew('view')} icon={<Eye size={13} />}>{L('Yeni View')}</ToolButton>
         )}
         {objectKind === 'function' && connection.engine !== 'mongodb' && (
           <>
             {(connection.engine === 'postgres' || connection.engine === 'oracle') && (
-              <ToolButton disabled={!current} onClick={() => current && onDebug(current)} icon={<Bug size={13} />}>Hata Ayıkla</ToolButton>
+              <ToolButton disabled={!current} onClick={() => current && onDebug(current)} icon={<Bug size={13} />}>{L('Hata Ayıkla')}</ToolButton>
             )}
-            <ToolButton disabled={false} onClick={() => onNew('function')} icon={<FunctionSquare size={13} />}>Yeni Fonksiyon</ToolButton>
+            <ToolButton disabled={false} onClick={() => onNew('function')} icon={<FunctionSquare size={13} />}>{L('Yeni Fonksiyon')}</ToolButton>
             {connection.engine !== 'sqlite' && (
-              <ToolButton disabled={false} onClick={() => onNew('procedure')} icon={<FunctionSquare size={13} />}>Yeni Prosedür</ToolButton>
+              <ToolButton disabled={false} onClick={() => onNew('procedure')} icon={<FunctionSquare size={13} />}>{L('Yeni Prosedür')}</ToolButton>
             )}
           </>
         )}
         <ToolButton disabled={loading} onClick={() => void load()} icon={<RefreshCw size={13} />}>
-          Yenile
+          {L('Yenile')}
         </ToolButton>
         <ToolButton disabled={false} onClick={toggleView} icon={view === 'list' ? <LayoutList size={13} /> : <List size={13} />}>
-          {view === 'list' ? 'Ayrıntılar' : 'Liste'}
+          {view === 'list' ? L('Ayrıntılar') : L('Liste')}
         </ToolButton>
         <span className="ml-2 text-[11.5px] font-mono-sql" style={{ color: 'var(--text-dim)' }}>
           {database === schema ? schema : `${database}.${schema}`} • {shown.length} {noun}
@@ -180,7 +181,7 @@ export function ObjectsTabView({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={`${{ table: 'Tablo', view: 'View', function: 'Fonksiyon' }[objectKind]} ara…`}
+            placeholder={L('{0} ara…', { table: L('Tablo'), view: 'View', function: L('Fonksiyon') }[objectKind])}
             className="w-[240px] pl-7 pr-2.5 py-1.5 rounded-lg text-[12px] outline-none border focus:border-[var(--accent)]"
             style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text)' }}
           />
@@ -205,9 +206,9 @@ export function ObjectsTabView({
                 {...itemProps(o)}
                 title={[
                   o.name,
-                  o.estimatedRows != null ? `${o.estimatedRows.toLocaleString('tr-TR')} satır` : '',
+                  o.estimatedRows != null ? L('{0} satır', o.estimatedRows.toLocaleString(locale)) : '',
                   o.sizeBytes != null ? formatBytes(o.sizeBytes) : '',
-                  o.kind === 'procedure' ? 'Prosedür' : o.kind === 'function' ? 'Fonksiyon' : '',
+                  o.kind === 'procedure' ? L('Prosedür') : o.kind === 'function' ? L('Fonksiyon') : '',
                   o.comment ?? '',
                 ].filter(Boolean).join(' • ')}
                 className={`flex items-center gap-2 w-[260px] px-2 rounded-md text-[12px] shrink-0 cursor-default select-none ${selected === o.name ? '' : 'hover:bg-[var(--bg-hover)]'}`}
@@ -255,7 +256,7 @@ export function ObjectsTabView({
                     title={c.key === 'name' || c.key === 'comment' ? String(o[c.key] ?? '') : undefined}
                   >
                     {c.key === 'estimatedRows'
-                      ? o.estimatedRows?.toLocaleString('tr-TR') ?? '—'
+                      ? o.estimatedRows?.toLocaleString(locale) ?? '—'
                       : c.key === 'sizeBytes'
                       ? o.sizeBytes == null ? '—' : formatBytes(o.sizeBytes)
                       : o[c.key]}
@@ -279,7 +280,7 @@ export function ObjectsTabView({
         )}
         {!loading && !error && objects && shown.length === 0 && (
           <div className="px-4 py-6 text-[12px]" style={{ color: 'var(--text-dim)' }}>
-            {search ? 'Eşleşme yok' : `Bu şemada ${noun} yok`}
+            {search ? L('Eşleşme yok') : L('Bu şemada {0} yok', noun)}
           </div>
         )}
       </div>

@@ -29,6 +29,7 @@ import { Play, ListOrdered, Sparkles, MessageSquare, CheckSquare } from 'lucide-
 import { CompletionItem, DbEngine } from '../types/db'
 import { sqlListForPaste } from '../lib/sqlList'
 import { getStatementAtCursor, splitSqlStatements, SqlStatementRange } from '../lib/sqlStatements'
+import { L } from '../i18n'
 
 export interface EditorSelectionMeta {
   selectedText: string
@@ -96,7 +97,7 @@ const activeStmtField = StateField.define<DecorationSet>({
 function snippetSource(context: CompletionContext) {
   const word = context.matchBefore(/[\p{L}\w]+/u)
   if (!word) return null
-  return { from: word.from, options: loadSnippets().map((s) => ({ label: s.name, apply: s.sql, type: 'text', detail: 'parçacık' })) }
+  return { from: word.from, options: loadSnippets().map((s) => ({ label: s.name, apply: s.sql, type: 'text', detail: L('parçacık') })) }
 }
 
 interface SqlEditorProps {
@@ -136,7 +137,7 @@ export function SqlEditor({
   completions,
   readOnly = false,
   showContextMenu = false,
-  placeholderText = '-- Birden fazla sorguyu ";" ile ayırın.\n-- Bir bölümü seçip "Seçileni Çalıştır" veya imlecin olduğu sorguyu Ctrl+Enter / F5 ile çalıştırın.',
+  placeholderText = L('-- Birden fazla sorguyu ";" ile ayırın.\n-- Bir bölümü seçip "Seçileni Çalıştır" veya imlecin olduğu sorguyu Ctrl+Enter / F5 ile çalıştırın.'),
 }: SqlEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -383,7 +384,7 @@ export function SqlEditor({
           {ctxMenu.hasSelection && (
             <CtxBtn
               icon={<CheckSquare size={13} style={{ color: 'var(--accent)' }} />}
-              label="Seçileni Çalıştır"
+              label={L('Seçileni Çalıştır')}
               shortcut="Ctrl+Enter"
               highlight
               onClick={() => {
@@ -396,7 +397,7 @@ export function SqlEditor({
           )}
           <CtxBtn
             icon={<Play size={13} />}
-            label="İmleçteki Sorguyu Çalıştır"
+            label={L('İmleçteki Sorguyu Çalıştır')}
             shortcut="F5"
             onClick={() => {
               const v = viewRef.current!
@@ -408,7 +409,7 @@ export function SqlEditor({
           />
           <CtxBtn
             icon={<ListOrdered size={13} />}
-            label="Tüm Sorguları Çalıştır"
+            label={L('Tüm Sorguları Çalıştır')}
             shortcut="Ctrl+Shift+↵"
             onClick={() => {
               callbacksRef.current.onExecute?.(viewRef.current!.state.doc.toString(), 'all')
@@ -418,7 +419,7 @@ export function SqlEditor({
           <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
           <CtxBtn
             icon={<Sparkles size={13} />}
-            label="SQL Formatla"
+            label={L('SQL Formatla')}
             shortcut="Ctrl+Shift+F"
             onClick={() => {
               callbacksRef.current.onFormat?.()
@@ -427,7 +428,7 @@ export function SqlEditor({
           />
           <CtxBtn
             icon={<MessageSquare size={13} />}
-            label="Yorum Satırı Aç / Kapat"
+            label={L('Yorum Satırı Aç / Kapat')}
             shortcut="Ctrl+/"
             onClick={() => {
               toggleComment(viewRef.current!)
