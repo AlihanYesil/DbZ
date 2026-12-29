@@ -142,7 +142,10 @@ export function SqlFileDialog({
           </button>
         </div>
         {databases.length > 0 && (
-          <select aria-label={L('Veritabanı')} value={database} disabled={busy} onChange={(e) => setDatabase(e.target.value)} className="w-full px-3 py-2 rounded-xl text-[13px] outline-none border" style={INPUT_STYLE}>
+          <select aria-label={L('Veritabanı')} value={database} disabled={busy} onChange={(e) => {
+            setDatabase(e.target.value)
+            setResult(null)
+          }} className="w-full px-3 py-2 rounded-xl text-[13px] outline-none border" style={INPUT_STYLE}>
             {databases.map((d) => (
               <option key={d.name}>{d.name}</option>
             ))}
@@ -165,7 +168,7 @@ export function SqlFileDialog({
           </button>
           <button
             type="button"
-            disabled={busy || !file || file.batches.length === 0}
+            disabled={busy || !file || file.batches.length === 0 || !!result?.ok}
             onClick={() => void run()}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-[12px] font-semibold text-white disabled:opacity-40"
             style={{ background: 'var(--accent-solid)' }}

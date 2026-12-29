@@ -63,9 +63,12 @@ export function BackupModal({
     setResult(null)
   }, [mode, database, folder])
 
-  const overwrite = mode === 'restore' && databases.some((d) => d.toLowerCase() === restoreName.trim().toLowerCase())
+  // başarılı yüklemeden sonra veritabanı artık listededir; uyarı ve düğme geri gelmesin
+  const restored = mode === 'restore' && !!result?.ok
+  const overwrite = mode === 'restore' && !restored && databases.some((d) => d.toLowerCase() === restoreName.trim().toLowerCase())
   const ready =
     !busy &&
+    !restored &&
     path.trim() !== '' &&
     (mode === 'backup' ? database !== '' : restoreName.trim() !== '' && (!overwrite || confirmText === restoreName.trim()))
 
@@ -139,7 +142,10 @@ export function BackupModal({
               aria-label={L('Yedek dosyası')}
               value={path}
               disabled={busy}
-              onChange={(e) => setPath(e.target.value)}
+              onChange={(e) => {
+                setPath(e.target.value)
+                setResult(null)
+              }}
               placeholder={joinServerPath(folder || L('C:\\Yedek'), L('veritabani.bak'))}
               className={`${INPUT} font-mono-sql`}
               style={INPUT_STYLE}
@@ -148,7 +154,10 @@ export function BackupModal({
 
           {mode === 'restore' && (
             <Label text={L('Geri yüklenecek veritabanının adı')}>
-              <input aria-label={L('Veritabanı adı')} value={restoreName} disabled={busy} onChange={(e) => setRestoreName(e.target.value)} className={INPUT} style={INPUT_STYLE} />
+              <input aria-label={L('Veritabanı adı')} value={restoreName} disabled={busy} onChange={(e) => {
+                setRestoreName(e.target.value)
+                setResult(null)
+              }} className={INPUT} style={INPUT_STYLE} />
             </Label>
           )}
 

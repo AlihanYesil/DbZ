@@ -93,6 +93,8 @@ export interface Column {
   persisted: boolean
   defaultValue: string | null
   collation: string | null
+  /** yalnızca kullanıcının verdiği kısıtlama adı (SQL Server) */
+  defaultName?: string | null
 }
 
 export interface Key {
@@ -103,6 +105,7 @@ export interface Key {
   include: string[]
   filter: string | null
   definition: string | null // pg: hazır tanım
+  constraintName?: string | null
 }
 
 export interface ForeignKey {
@@ -120,7 +123,7 @@ export interface Table {
   columns: Column[]
   keys: Key[]
   foreignKeys: ForeignKey[]
-  checks: { name: string; definition: string }[]
+  checks: { name: string; definition: string; constraintName?: string | null }[]
 }
 
 async function tableExists(ep: Endpoint, schema: string, name: string): Promise<boolean> {
@@ -146,7 +149,7 @@ async function readMssqlTable(ep: Endpoint, schema: string, name: string): Promi
       `SELECT c.name, CASE WHEN t.is_user_defined = 1 AND t.is_assembly_type = 0 THEN TYPE_NAME(t.system_type_id) ELSE t.name END,
         c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity,
         CONVERT(nvarchar(40), ic.seed_value), CONVERT(nvarchar(40), ic.increment_value),
-        cc.definition, cc.is_persisted, dc.definition, c.collation_name
+        cc.definition, cc.is_persisted, dc.definition, c.collation_name, CASE WHEN dc.is_system_named = 0 THEN dc.name END
       FROM sys.columns c
       JOIN sys.types t ON t.user_type_id = c.user_type_id
       LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id
@@ -168,19 +171,21 @@ async function readMssqlTable(ep: Endpoint, schema: string, name: string): Promi
     persisted: on(r[10]),
     defaultValue: r[11] === null ? null : text(r[11]),
     collation: r[12] === null ? null : text(r[12]),
+    defaultName: r[13] === null ? null : text(r[13]),
   }))
 
   const keys: Key[] = []
   for (const r of await run(
     ep,
-    `SELECT i.name, i.is_primary_key, i.is_unique_constraint, i.is_unique, i.type, c.name, ic.is_descending_key, ic.is_included_column, i.filter_definition
+    `SELECT i.name, i.is_primary_key, i.is_unique_constraint, i.is_unique, i.type, c.name, ic.is_descending_key, ic.is_included_column, i.filter_definition,
+      (SELECT k.name FROM sys.key_constraints k WHERE k.parent_object_id = i.object_id AND k.unique_index_id = i.index_id AND k.is_system_named = 0)
     FROM sys.indexes i
     JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
     JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
     WHERE i.object_id = ${id} AND i.type IN (1, 2) AND i.is_hypothetical = 0
     ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal, ic.index_column_id`
   )) {
-    const [keyName, pk, uc, unique, type, col, desc, included, filter] = r
+    const [keyName, pk, uc, unique, type, col, desc, included, filter, constraintName] = r
     let key = keys.find((k) => k.name === keyName)
     if (!key) {
       key = {
@@ -192,6 +197,7 @@ async function readMssqlTable(ep: Endpoint, schema: string, name: string): Promi
         filter: filter === null ? null : text(filter),
         // benzersiz index'ler kısıt değil index olarak oluşturulur
         definition: on(unique) && !on(pk) && !on(uc) ? 'index' : null,
+        constraintName: constraintName === null ? null : text(constraintName),
       }
       keys.push(key)
     }
@@ -228,8 +234,8 @@ async function readMssqlTable(ep: Endpoint, schema: string, name: string): Promi
     fk.refColumns.push(text(r[4]))
   }
 
-  const checks = (await run(ep, `SELECT name, definition FROM sys.check_constraints WHERE parent_object_id = ${id}`)).map(
-    (r) => ({ name: text(r[0]), definition: text(r[1]) })
+  const checks = (await run(ep, `SELECT name, definition, is_system_named FROM sys.check_constraints WHERE parent_object_id = ${id}`)).map(
+    (r) => ({ name: text(r[0]), definition: text(r[1]), constraintName: on(r[2]) ? null : text(r[0]) })
   )
   return { columns, keys, foreignKeys, checks }
 }
@@ -395,8 +401,10 @@ function pgToMssql(c: Column, inKey: boolean): string {
   return unbounded
 }
 
-export function createTableSql(t: Table, from: DbEngine, to: DbEngine, schema: string, name: string): string {
+/** keepNames: kısıtlama adları şema içinde tekildir; aynı şemaya kopya çıkarırken kapatılır. */
+export function createTableSql(t: Table, from: DbEngine, to: DbEngine, schema: string, name: string, keepNames = true): string {
   const same = from === to
+  const named = (constraint?: string | null) => (keepNames && same && to === 'mssql' && constraint ? `CONSTRAINT ${quoteIdent(constraint, to)} ` : '')
   const keyColumns = new Set(t.keys.flatMap((k) => k.columns.map((c) => c.name)))
   t.foreignKeys.forEach((f) => f.columns.forEach((c) => keyColumns.add(c)))
 
@@ -418,7 +426,7 @@ export function createTableSql(t: Table, from: DbEngine, to: DbEngine, schema: s
           ? ` IDENTITY(${c.seed || 1},${c.increment || 1})`
           : ` GENERATED ${c.identity === 'always' ? 'ALWAYS' : 'BY DEFAULT'} AS IDENTITY`
     }
-    const def = same && c.defaultValue !== null ? ` DEFAULT ${c.defaultValue}` : ''
+    const def = same && c.defaultValue !== null ? ` ${named(c.defaultName)}DEFAULT ${c.defaultValue}` : ''
     return `${col} ${type}${identity}${c.nullable ? ' NULL' : ' NOT NULL'}${def}`
   })
 
@@ -426,7 +434,7 @@ export function createTableSql(t: Table, from: DbEngine, to: DbEngine, schema: s
     const label = k.kind === 'primary' ? 'PRIMARY KEY' : 'UNIQUE'
     const cols = k.columns.map((c) => quoteIdent(c.name, to) + (to === 'mssql' && c.desc ? ' DESC' : '')).join(', ')
     const cluster = to === 'mssql' ? (from === 'mssql' && !k.clustered ? ' NONCLUSTERED' : k.kind === 'primary' ? ' CLUSTERED' : '') : ''
-    lines.push(`${label}${cluster} (${cols})`)
+    lines.push(`${named(k.constraintName)}${label}${cluster} (${cols})`)
   }
   // MySQL auto_increment sütununun bir anahtarda olmasını ister
   if (to === 'mysql') {
@@ -434,7 +442,7 @@ export function createTableSql(t: Table, from: DbEngine, to: DbEngine, schema: s
       lines.push(`KEY (${quoteIdent(c.name, to)})`)
     }
   }
-  if (same) t.checks.forEach((c) => lines.push(to === 'mssql' ? `CHECK ${c.definition}` : c.definition))
+  if (same) t.checks.forEach((c) => lines.push(to === 'mssql' ? `${named(c.constraintName)}CHECK ${c.definition}` : c.definition))
 
   return `CREATE TABLE ${full(schema, name, to)} (\n  ${lines.join(',\n  ')}\n)`
 }

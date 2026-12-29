@@ -63,7 +63,7 @@ export async function duplicateTable(t: TableRef, newName: string, withData: boo
   if (e === 'mysql') await run(t, `CREATE TABLE ${target} LIKE ${source}`)
   else if (e === 'postgres') await run(t, `CREATE TABLE ${target} (LIKE ${source} INCLUDING ALL)`)
   else {
-    await run(t, createTableSql(table, e, e, t.schema, newName))
+    await run(t, createTableSql(table, e, e, t.schema, newName, false))
     for (const k of table.keys.filter((k) => k.kind === 'index' || k.definition === 'index')) {
       const sql = indexSql(k, e, e, t.schema, newName)
       if (sql) await run(t, sql)
