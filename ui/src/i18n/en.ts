@@ -846,7 +846,7 @@ export const en: Record<string, string> = {
   'Satırı Başlıklarıyla Kopyala': 'Copy Row with Headers',
   'Satırı INSERT SQL Kopyala': 'Copy Row as INSERT SQL',
   'Satırı JSON Olarak Kopyala': 'Copy Row as JSON',
-  'Satırı seç (Ctrl / Shift ile çoklu)': 'Select row (Ctrl / Shift for multiple)',
+  'Satırı seç: tıkladıkça eklenir, sürükleyerek toplu seçilir': 'Select row: each click adds, drag to select many',
   'Satırı sil': 'Delete row',
   'Satırı Sil': 'Delete Row',
   'Sayfa başına kayıt': 'Records per page',

@@ -684,6 +684,61 @@ function Grid({
     setPicked(set.size > 0 ? { kind, set } : null)
   }
 
+  // # sütunu: tıklanan satır seçime eklenir (seçiliyse çıkar), sürükleme aradaki satırlara da aynısını yapar.
+  // Kenara gelince liste kayar; Shift son tıklanan satırdan buraya kadar ekler.
+  const startRowSelect = (index: number, e: React.MouseEvent) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    window.getSelection()?.removeAllRanges()
+    focusGrid()
+    setSelectedCell(null)
+    const base = new Set(picked?.kind === 'rows' ? picked.set : [])
+    const extend = e.shiftKey && anchorRef.current !== null
+    const from = extend ? anchorRef.current! : index
+    const add = extend || !base.has(index)
+    anchorRef.current = from
+
+    let last = -1
+    const reach = (to: number) => {
+      if (to === last) return
+      last = to
+      const set = new Set(base)
+      for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
+        if (add) set.add(i)
+        else set.delete(i)
+      }
+      setPicked(set.size > 0 ? { kind: 'rows', set } : null)
+    }
+    reach(index)
+
+    let y = e.clientY
+    let moved = false
+    const follow = () => {
+      const el = scrollRef.current
+      if (!el || !moved) return
+      const top = el.getBoundingClientRect().top + HEADER_HEIGHT
+      const bottom = top - HEADER_HEIGHT + el.clientHeight
+      if (y < top) el.scrollTop -= Math.min(ROW_HEIGHT * 3, top - y)
+      else if (y > bottom) el.scrollTop += Math.min(ROW_HEIGHT * 3, y - bottom)
+      const at = Math.max(top, Math.min(bottom - 1, y)) - top + el.scrollTop
+      reach(Math.max(0, Math.min(totalDisplayRows - 1, Math.floor(at / ROW_HEIGHT))))
+    }
+    const onMove = (ev: MouseEvent) => {
+      if (!(ev.buttons & 1)) return stop()
+      if (Math.abs(ev.clientY - e.clientY) > 3) moved = true
+      y = ev.clientY
+      follow()
+    }
+    const timer = setInterval(follow, 40)
+    const stop = () => {
+      clearInterval(timer)
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', stop)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', stop)
+  }
+
   const selectAll = () => {
     window.getSelection()?.removeAllRanges()
     setSelectedCell(null)
@@ -1194,8 +1249,8 @@ function Grid({
                   {/* Sticky row number */}
                   <div
                     className="sticky left-0 z-10 flex items-center justify-center text-[11px] tabular-nums border-r shrink-0 cursor-pointer select-none hover:brightness-125"
-                    title={L('Satırı seç (Ctrl / Shift ile çoklu)')}
-                    onClick={(e) => pick('rows', vRow.index, e)}
+                    title={L('Satırı seç: tıkladıkça eklenir, sürükleyerek toplu seçilir')}
+                    onMouseDown={(e) => startRowSelect(vRow.index, e)}
                     onContextMenu={(e) => openBulkMenu('rows', vRow.index, e)}
                     style={{
                       width: ROW_NUM_WIDTH,
