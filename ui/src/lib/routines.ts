@@ -332,3 +332,40 @@ export function callSql(ref: ObjectRef, sig: Signature, values: ParamValue[]): s
   const print = outs.map((p) => `  DBMS_OUTPUT.PUT_LINE(${sqlString(`${p.name} = `, engine)} || "v_${p.name}");\n`).join('')
   return `${declare ? `DECLARE\n${declare}` : ''}BEGIN\n${body}${print}END;`
 }
+
+// ───────── sorgu ekranında çalıştırma ─────────
+
+const NAME = `(${PART}(?:\\s*\\.\\s*${PART})*)`
+const DEFINES = new RegExp(
+  `^\\s*(?:CREATE(?:\\s+OR\\s+(?:ALTER|REPLACE))?|ALTER)\\s+(?:DEFINER\\s*=\\s*\\S+\\s+)?(?:(?:NON)?EDITIONABLE\\s+)?(PROCEDURE|PROC|FUNCTION)\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?${NAME}`, 'i')
+const BARE_CALL = new RegExp(`^\\s*(?:EXECUTE|EXEC|CALL)\\s+${NAME}\\s*(?:\\(\\s*\\))?[\\s;]*$`, 'i')
+
+function named(engine: DbEngine, text: string, kind: 'function' | 'procedure', defaultSchema: string): ObjectRef | null {
+  const parts = [...text.matchAll(new RegExp(PART, 'g'))].map(([part]) => {
+    const close = part[0] === '[' ? ']' : part[0]
+    if (/["[`]/.test(part[0])) return part.slice(1, -1).split(close + close).join(close)
+    return engine === 'oracle' ? part.toUpperCase() : engine === 'postgres' ? part.toLowerCase() : part
+  })
+  // başka veritabanındaki nesnenin parametreleri buradan okunamaz
+  if (parts.length === 0 || parts.length > 2) return null
+  return { engine, kind, schema: parts.length === 2 ? parts[0] : defaultSchema, name: parts[parts.length - 1] }
+}
+
+/** Komut bir prosedür ya da fonksiyonu oluşturuyor / değiştiriyorsa o nesne. */
+export function definedRoutine(engine: DbEngine, sql: string, defaultSchema: string): ObjectRef | null {
+  const masked = mask(sql)
+  const m = DEFINES.exec(masked)
+  // PostgreSQL trigger fonksiyonu elle çağrılamaz; "ALTER FUNCTION … OWNER TO" kod kaydetmez
+  if (!m || (engine === 'postgres' && (/\bRETURNS\s+(EVENT_)?TRIGGER\b/i.test(masked) || /^\s*ALTER\b/i.test(masked)))) return null
+  return named(engine, m[2], /^f/i.test(m[1]) ? 'function' : 'procedure', defaultSchema)
+}
+
+/** Parametre verilmeden yazılmış prosedür çağrısı: "EXEC dbo.rapor", "CALL rapor()". */
+export function bareCall(engine: DbEngine, sql: string, defaultSchema: string): ObjectRef | null {
+  const m = BARE_CALL.exec(mask(sql))
+  return m ? named(engine, m[1], 'procedure', defaultSchema) : null
+}
+
+/** Boş bırakılmış sayı / tarih parametresi: sunucuya '' gidince sessizce 0 ya da 1900 olabilir. */
+export const missingParam = (sig: Signature, values: ParamValue[]) =>
+  sig.params.find((p, i) => p.mode === 'in' && values[i]?.state === 'value' && values[i].value.trim() === '' && !/char|text|clob|json|xml|string|variant|\[\]/i.test(p.type))

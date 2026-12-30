@@ -3,7 +3,7 @@ import { FileCode2, Loader2, Play, X } from 'lucide-react'
 import { ConnectionProfile, DbObjectInfo, QueryResult } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { dbQuery } from '../lib/dbQuery'
-import { callSql, ObjectRef, ParamValue, Signature, signature } from '../lib/routines'
+import { callSql, missingParam, ObjectRef, ParamValue, Signature, signature } from '../lib/routines'
 import { L } from '../i18n'
 
 /** Fonksiyon / prosedürü parametrelerini sorarak çalıştırır. */
@@ -13,12 +13,21 @@ export function RunRoutineDialog({
   obj,
   onOpenQuery,
   onClose,
+  initial,
+  saved,
+  onRun,
 }: {
   connection: ConnectionProfile
   database: string
   obj: DbObjectInfo
   onOpenQuery: (sql: string) => void
   onClose: () => void
+  /** önceki çalıştırmada girilenler, parametre adına göre */
+  initial?: Record<string, ParamValue>
+  /** kod az önce kaydedildiyse belirtilir */
+  saved?: boolean
+  /** verilirse sonuç bu pencerede değil çağıran ekranda gösterilir */
+  onRun?: (sql: string, values: Record<string, ParamValue>) => void
 }) {
   const ref: ObjectRef = { engine: connection.engine, kind: obj.kind, schema: obj.schema, name: obj.name }
   const [sig, setSig] = useState<Signature | null>(null)
@@ -31,7 +40,7 @@ export function RunRoutineDialog({
     signature((sql) => dbQuery(connection.id, database, sql), ref)
       .then((s) => {
         setSig(s)
-        setValues(s.params.map((p) => ({ value: '', state: p.hasDefault ? 'default' : 'value' })))
+        setValues(s.params.map((p) => initial?.[p.name] ?? { value: '', state: p.hasDefault ? 'default' : 'value' }))
       })
       .catch((e: Error) => setError(e.message))
   }, [])
@@ -41,7 +50,10 @@ export function RunRoutineDialog({
 
   const run = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!sql || busy) return
+    if (!sql || busy || !sig) return
+    const missing = missingParam(sig, values)
+    if (missing) return setError(L('{0} için değer girin ya da sağdan NULL seçin.', missing.name || missing.type))
+    if (onRun) return onRun(sql, Object.fromEntries(sig.params.map((p, i) => [p.name, values[i]])))
     setBusy(true)
     setError('')
     setResult(null)
@@ -74,6 +86,11 @@ export function RunRoutineDialog({
         </div>
 
         <div className="px-5 py-3 space-y-3 overflow-auto">
+          {saved && (
+            <div className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+              {L('Kod kaydedildi. Sonuçları listelemek için değerleri girip çalıştırın.')}
+            </div>
+          )}
           {!sig && !error && <Loader2 size={16} className="animate-spin" />}
           {sig?.params.length === 0 && <div className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>{L('Parametresi yok.')}</div>}
           {sig?.params.map((p, i) => (
@@ -161,6 +178,8 @@ export function RunRoutineDialog({
           </button>
           <button
             type="submit"
+            key={String(sig?.params.length === 0)}
+            autoFocus={sig?.params.length === 0}
             disabled={!sql || busy}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-[12px] font-semibold text-white disabled:opacity-40"
             style={{ background: 'var(--accent-solid)' }}

@@ -44,6 +44,9 @@ import { PlanView } from './PlanView'
 import { openSqlFile, saveSqlFile, SqlHandle, sqlHandles } from '../lib/sqlFile'
 import { transactionAfter, unguardedStatements } from '../lib/safety'
 import { ParamsDialog } from './ParamsDialog'
+import { RunRoutineDialog } from './RunRoutineDialog'
+import { bareCall, definedRoutine, ObjectRef, ParamValue, signature } from '../lib/routines'
+import { dbQuery } from '../lib/dbQuery'
 import { fullTools, toCsv, toInsertSql, toJson } from '../lib/utils'
 import { SqlEditor, EditorSelectionMeta } from './SqlEditor'
 import { QueryBuilder } from './QueryBuilder'
@@ -187,6 +190,9 @@ export function QueryTabView({
   const [snippetName, setSnippetName] = useState<string | null>(null)
   const [asking, setAsking] = useState<{ names: string[]; statements: string[]; label: string; method: 'query.execute' | 'query.plan' } | null>(null)
   const paramValues = useRef<Record<string, QueryParam>>({})
+  // parametreleri sorulan prosedür / fonksiyon
+  const [routine, setRoutine] = useState<{ ref: ObjectRef; database: string; saved: boolean } | null>(null)
+  const routineValues = useRef<Record<string, Record<string, ParamValue>>>({})
   // sekmenin kendi bağlantısında açık işlem var mı
   const [inTransaction, setInTransaction] = useState(false)
   const transactionRef = useRef(false)
@@ -383,9 +389,39 @@ export function QueryTabView({
       activeReqRef.current = null
       setRunning(false)
     }
+    if (method === 'query.execute' && labelPrefix !== 'Plan') await offerRoutine(cleaned, collected)
+  }
+
+  const defaultSchema =
+    connection.engine === 'mssql' ? 'dbo'
+    : connection.engine === 'postgres' ? 'public'
+    : connection.engine === 'oracle' ? connection.username.toUpperCase()
+    : database
+
+  // Kod kaydedildiyse ya da prosedür parametresiz çağrılıp hata verdiyse parametreleri sor
+  const offerRoutine = async (statements: string[], done: NamedResult[]) => {
+    // açık işlemde nesne kilitlidir: başka bağlantıdan parametre okumak beklerdi
+    if (transactionRef.current || movedSchema.current || done.length !== statements.length) return
+    const target = usedDatabase.current ?? database
+    const schema = connection.engine === 'mysql' ? target : defaultSchema
+    if (done.every((r) => r.result.ok)) {
+      const defined = statements.map((s) => definedRoutine(connection.engine, s, schema)).filter((r) => r !== null)
+      if (defined.length === 1) setRoutine({ ref: defined[0], database: target, saved: true })
+      return
+    }
+    const call = statements.length === 1 && !done[0].result.cancelled ? bareCall(connection.engine, statements[0], schema) : null
+    if (!call) return
+    try {
+      const { params } = await signature((q) => dbQuery(connection.id, target, q), call)
+      if (params.length) setRoutine({ ref: call, database: target, saved: false })
+    } catch {
+      // parametreler okunamadı: sunucunun hatası zaten ekranda
+    }
   }
 
   const handleEditorExecute = (sqlText: string, execMode: 'selected' | 'current' | 'all') => {
+    // parametre penceresi açıkken F5 kodu yeniden kaydetmesin
+    if (routine) return
     if (execMode === 'all') {
       const list = splitSqlStatements(sqlText, connection.engine).map((s) => s.text)
       runStatements(list.length > 0 ? list : [sqlText], L('Sonuç'))
@@ -573,6 +609,11 @@ export function QueryTabView({
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
   }
+
+  const saved =
+    activeNamed && result?.ok && !activeNamed.plan && !activeNamed.moved && activeNamed.connectionId === connection.id
+      ? definedRoutine(connection.engine, activeNamed.sql, connection.engine === 'mysql' ? activeNamed.editDatabase ?? database : defaultSchema)
+      : null
 
   const hasSelection = selMeta.selectionLength > 0
   const templates = getTemplates(connection.engine)
@@ -1188,6 +1229,19 @@ export function QueryTabView({
                   {m}
                 </div>
               ))}
+              {saved && !inTransaction && (
+                <div className="flex items-center gap-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                  <span>{L('Kod kaydedildi, henüz çalıştırılmadı.')}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRoutine({ ref: saved, database: activeNamed!.editDatabase ?? database, saved: false })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white"
+                    style={{ background: 'var(--accent-solid)' }}
+                  >
+                    <Play size={12} fill="currentColor" /> {L('Çalıştır…')}
+                  </button>
+                </div>
+              )}
             </div>
           ) : null}
         </div>
@@ -1216,6 +1270,25 @@ export function QueryTabView({
             </div>
           </div>
         </div>
+      )}
+      {routine && (
+        <RunRoutineDialog
+          connection={connection}
+          database={routine.database}
+          obj={routine.ref}
+          saved={routine.saved}
+          initial={routineValues.current[`${routine.ref.schema}.${routine.ref.name}`]}
+          onOpenQuery={(text) => {
+            const end = connection.engine === 'mssql' ? '\nGO' : /[;/]\s*$/.test(sql) ? '' : connection.engine === 'oracle' ? '\n/' : ';'
+            onSqlChange(`${sql.trimEnd()}${end}\n\n${text}`)
+          }}
+          onClose={() => setRoutine(null)}
+          onRun={(text, values) => {
+            routineValues.current[`${routine.ref.schema}.${routine.ref.name}`] = values
+            setRoutine(null)
+            void execute([text], L('Sonuç'), 'query.execute')
+          }}
+        />
       )}
       {asking && (
         <ParamsDialog

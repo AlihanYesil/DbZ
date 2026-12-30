@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { planRequest } from '../src/lib/plan.ts'
-import { callSql, dropSql, renameDefinition } from '../src/lib/routines.ts'
+import { bareCall, callSql, definedRoutine, dropSql, missingParam, renameDefinition } from '../src/lib/routines.ts'
 import { splitSqlStatements } from '../src/lib/sqlStatements.ts'
 import { routineCall } from '../src/lib/utils.ts'
 import { applyParams, findParams } from '../src/lib/params.ts'
@@ -86,4 +86,35 @@ test('nesne eşitleme: şema değişimi, karşılaştırma ve bağımlılık sı
   const base = item('view', 'alt', 'CREATE OR REPLACE VIEW "a"."alt" AS select 1')
   assert.deepEqual(sortByUse([top, base]).map((i) => i.ref.name), ['alt', 'ust'])
   assert.deepEqual(createStatements(base, 'a', 'b', false), ['CREATE OR REPLACE VIEW "b"."alt" AS select 1'])
+})
+
+test('çalıştır: kaydedilen prosedür / fonksiyon tanınır', () => {
+  const at = (engine: Parameters<typeof definedRoutine>[0], sql: string) => {
+    const r = definedRoutine(engine, sql, 'vars')
+    return r && [r.kind, r.schema, r.name].join('|')
+  }
+  assert.equal(at('mssql', "--exec [dbo].[x] 0,32\n    CREATE OR ALTER PROCEDURE [dbo].[sp_RPR]\n(\n @a int\n)\nWITH EXECUTE AS 'dbo'\nAS\nBEGIN select 1 END"), 'procedure|dbo|sp_RPR')
+  assert.equal(at('mssql', '/* x */ alter proc rapor @a int as select 1'), 'procedure|vars|rapor')
+  assert.equal(at('mssql', 'CREATE FUNCTION dbo.[a]]b](@n int) returns int as begin return 1 end'), 'function|dbo|a]b')
+  assert.equal(at('mssql', 'CREATE PROCEDURE baska.dbo.p AS select 1'), null)
+  assert.equal(at('mssql', 'CREATE TABLE t (a int)'), null)
+  assert.equal(at('mssql', 'DROP PROCEDURE dbo.p'), null)
+  assert.equal(at('mssql', "select 'CREATE PROCEDURE p'"), null)
+  assert.equal(at('postgres', 'CREATE OR REPLACE FUNCTION public.Topla(a int) RETURNS int AS $$ select 1 $$'), 'function|public|topla')
+  assert.equal(at('postgres', 'CREATE FUNCTION f() RETURNS trigger AS $$ begin end $$'), null)
+  assert.equal(at('postgres', 'ALTER FUNCTION f() OWNER TO x'), null)
+  assert.equal(at('mysql', 'CREATE DEFINER=`root`@`localhost` PROCEDURE `rapor`(IN a int) select 1'), 'procedure|vars|rapor')
+  assert.equal(at('oracle', 'CREATE OR REPLACE EDITIONABLE PROCEDURE "HR".rapor(a NUMBER) IS BEGIN NULL; END;'), 'procedure|HR|RAPOR')
+})
+
+test('çalıştır: parametresiz çağrı ve boş değer', () => {
+  assert.equal(bareCall('mssql', 'EXEC [dbo].[sp_RPR];', 'dbo')?.name, 'sp_RPR')
+  assert.equal(bareCall('postgres', 'CALL "public"."p"(/* a integer */);', 'public')?.name, 'p')
+  assert.equal(bareCall('mssql', 'EXEC dbo.p 1, 2', 'dbo'), null)
+  assert.equal(bareCall('mssql', "EXEC ('select 1')", 'dbo'), null)
+  const sig = { table: false, params: [{ name: '@a', type: 'nvarchar(50)', mode: 'in' as const, hasDefault: false }, { name: '@b', type: 'int', mode: 'in' as const, hasDefault: false }] }
+  const v = (value: string, state: 'value' | 'null' = 'value') => ({ value, state })
+  assert.equal(missingParam(sig, [v(''), v('')])?.name, '@b')
+  assert.equal(missingParam(sig, [v(''), v('', 'null')]), undefined)
+  assert.equal(missingParam(sig, [v(''), v('0')]), undefined)
 })
