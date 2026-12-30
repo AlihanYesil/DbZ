@@ -4,6 +4,7 @@ import { ChevronRight, Loader2, Pencil, Plus, RefreshCw, Search, Terminal, Trash
 import type { ConnectionProfile } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { blobId, RedisBlob, RedisKey, scanPattern, treeRows } from '../lib/redisTree'
+import { blobText, prettyJson, readableValue } from '../lib/redisValue'
 import { L, locale } from '../i18n'
 
 interface Item {
@@ -311,14 +312,9 @@ function StringEditor({ item, truncated, write }: { item: Item; truncated: boole
   const readOnly = truncated || Boolean(item.value.b)
   const dirty = !readOnly && text !== item.value.t
   const save = () => dirty && void write('setString', { value: { t: text } })
-
-  const formatJson = () => {
-    try {
-      setText(JSON.stringify(JSON.parse(text), null, 2))
-    } catch {
-      /* JSON değilse olduğu gibi kalır */
-    }
-  }
+  const readable = useMemo(() => (truncated ? null : readableValue(item.value.b ? blobText(item.value) : text)), [truncated, item, text])
+  const [raw, setRaw] = useState(!readable)
+  const formatted = !raw && readable
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-3 gap-2">
@@ -327,9 +323,29 @@ function StringEditor({ item, truncated, write }: { item: Item; truncated: boole
           {item.value.b ? L('İkili (binary) değer: yalnızca görüntülenir.') : L('Değer çok büyük: ilk 1 MB gösteriliyor, düzenlenemez.')}
         </div>
       )}
+      {readable && (
+        <div className="flex items-center gap-1 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+          {[false, true].map((mode) => (
+            <button
+              key={String(mode)}
+              type="button"
+              className={buttonClass}
+              aria-pressed={raw === mode}
+              style={{ background: raw === mode ? 'var(--bg-active)' : undefined, color: raw === mode ? 'var(--text)' : undefined }}
+              onClick={() => setRaw(mode)}
+            >
+              {mode ? L('Ham veri') : L('Okunabilir')}
+            </button>
+          ))}
+          <span className="ml-1.5 truncate">
+            {readable.format === 'PHP' ? L('PHP verisi (serialize)') : 'JSON'}
+            {formatted && !readOnly && ` • ${L('düzenlemek için Ham veri\'ye geçin')}`}
+          </span>
+        </div>
+      )}
       <textarea
-        value={text}
-        readOnly={readOnly}
+        value={formatted ? formatted.text : text}
+        readOnly={readOnly || Boolean(formatted)}
         spellCheck={false}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -340,7 +356,7 @@ function StringEditor({ item, truncated, write }: { item: Item; truncated: boole
         style={inputStyle}
       />
       <div className="flex justify-end gap-2">
-        <button type="button" className={buttonClass} disabled={readOnly} onClick={formatJson}>{L('JSON biçimlendir')}</button>
+        <button type="button" className={buttonClass} disabled={readOnly || Boolean(formatted)} onClick={() => setText(prettyJson(text) ?? text)}>{L('JSON biçimlendir')}</button>
         <button type="button" className={buttonClass} disabled={!dirty} onClick={() => setText(item.value.t)}>{L('Geri al (Esc)')}</button>
         <button type="button" className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ background: 'var(--accent-solid)' }} disabled={!dirty} onClick={save}>
           {L('Kaydet (Ctrl+S)')}
