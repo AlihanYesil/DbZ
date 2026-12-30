@@ -201,7 +201,8 @@ export interface CompletionItem {
   columns: string[]
 }
 
-export type ObjectListKind = 'table' | 'view' | 'function'
+/** routine: üst menüdeki düğme, fonksiyon ve prosedürler birlikte */
+export type ObjectListKind = 'table' | 'view' | 'function' | 'procedure' | 'routine'
 
 export type WorkspaceTab =
   | { id: string; kind: 'home'; title: string }

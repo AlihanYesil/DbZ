@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Bug, Eye, FunctionSquare, Layers, LayoutList, List, Loader2, RefreshCw, Search, Table2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bug, Eye, FileCode2, FunctionSquare, Layers, LayoutList, List, Loader2, RefreshCw, Search, Table2 } from 'lucide-react'
 import { ConnectionProfile, DbObjectInfo, ObjectListKind } from '../types/db'
 import { rpc } from '../lib/rpc'
 import { formatBytes } from '../lib/utils'
@@ -54,7 +54,7 @@ export function ObjectsTabView({
       const all = await rpc<DbObjectInfo[]>('schema.objects', { connectionId: connection.id, database, schema })
       // başka bir şemaya geçildiyse geç gelen yanıtı yok say
       if (request !== requestRef.current) return
-      const kinds = { table: ['table'], view: ['view', 'matview'], function: ['function', 'procedure'] }[objectKind]
+      const kinds = { table: ['table'], view: ['view', 'matview'], function: ['function'], procedure: ['procedure'], routine: ['function', 'procedure'] }[objectKind]
       setObjects(all.filter((o) => kinds.includes(o.kind)))
     } catch (e) {
       if (request === requestRef.current) setError((e as Error).message)
@@ -91,15 +91,19 @@ export function ObjectsTabView({
 
   const has = (key: 'estimatedRows' | 'sizeBytes' | 'comment') => (objects ?? []).some((o) => o[key] != null)
   const columns: { key: SortKey; label: string; className: string }[] = [
-    { key: 'name', label: L('Ad'), className: 'w-[360px]' },
+    { key: 'name', label: L('Ad'), className: 'w-[var(--ad)]' },
     ...(has('estimatedRows') ? [{ key: 'estimatedRows' as const, label: L('Satır'), className: 'w-[130px] justify-end' }] : []),
     ...(has('sizeBytes') ? [{ key: 'sizeBytes' as const, label: L('Boyut'), className: 'w-[110px] justify-end' }] : []),
     ...(has('comment') ? [{ key: 'comment' as const, label: L('Açıklama'), className: 'flex-1' }] : []),
   ]
 
+  // ayrıntı görünümünde ad sütunu en uzun ada göre açılır (eş aralıklı yazıda harf başına ~7,3 px)
+  const nameWidth = Math.max(360, Math.ceil((objects ?? []).reduce((n, o) => Math.max(n, o.name.length), 0) * 7.3) + 56)
+
   const current = shown.find((o) => o.name === selected)
-  const Icon = { table: Table2, view: Eye, function: FunctionSquare }[objectKind]
-  const noun = { table: L('tablo'), view: 'view', function: L('fonksiyon / prosedür') }[objectKind]
+  const routines = objectKind === 'function' || objectKind === 'procedure' || objectKind === 'routine'
+  const Icon = { table: Table2, view: Eye, function: FunctionSquare, procedure: FileCode2, routine: FunctionSquare }[objectKind]
+  const noun = { table: L('tablo'), view: 'view', function: L('fonksiyon'), procedure: L('prosedür'), routine: L('fonksiyon / prosedür') }[objectKind]
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && current) {
@@ -148,7 +152,7 @@ export function ObjectsTabView({
         <ToolButton disabled={!current} onClick={() => current && onOpen(current, 'data')} icon={<Icon size={13} />}>
           {L('Aç')}
         </ToolButton>
-        {objectKind !== 'function' && (
+        {!routines && (
           <ToolButton disabled={!current} onClick={() => current && onOpen(current, 'structure')} icon={<Layers size={13} />}>
             {L('Yapı')}
           </ToolButton>
@@ -156,14 +160,16 @@ export function ObjectsTabView({
         {objectKind === 'view' && connection.engine !== 'mongodb' && (
           <ToolButton disabled={false} onClick={() => onNew('view')} icon={<Eye size={13} />}>{L('Yeni View')}</ToolButton>
         )}
-        {objectKind === 'function' && connection.engine !== 'mongodb' && (
+        {routines && connection.engine !== 'mongodb' && (
           <>
             {(connection.engine === 'postgres' || connection.engine === 'oracle') && (
               <ToolButton disabled={!current} onClick={() => current && onDebug(current)} icon={<Bug size={13} />}>{L('Hata Ayıkla')}</ToolButton>
             )}
-            <ToolButton disabled={false} onClick={() => onNew('function')} icon={<FunctionSquare size={13} />}>{L('Yeni Fonksiyon')}</ToolButton>
-            {connection.engine !== 'sqlite' && (
-              <ToolButton disabled={false} onClick={() => onNew('procedure')} icon={<FunctionSquare size={13} />}>{L('Yeni Prosedür')}</ToolButton>
+            {objectKind !== 'procedure' && (
+              <ToolButton disabled={false} onClick={() => onNew('function')} icon={<FunctionSquare size={13} />}>{L('Yeni Fonksiyon')}</ToolButton>
+            )}
+            {objectKind !== 'function' && connection.engine !== 'sqlite' && (
+              <ToolButton disabled={false} onClick={() => onNew('procedure')} icon={<FileCode2 size={13} />}>{L('Yeni Prosedür')}</ToolButton>
             )}
           </>
         )}
@@ -181,7 +187,7 @@ export function ObjectsTabView({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={L('{0} ara…', { table: L('Tablo'), view: 'View', function: L('Fonksiyon') }[objectKind])}
+            placeholder={L('{0} ara…', { table: L('Tablo'), view: 'View', function: L('Fonksiyon'), procedure: L('Prosedür'), routine: L('Fonksiyon') }[objectKind])}
             className="w-[240px] pl-7 pr-2.5 py-1.5 rounded-lg text-[12px] outline-none border focus:border-[var(--accent)]"
             style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text)' }}
           />
@@ -199,6 +205,7 @@ export function ObjectsTabView({
         className={`flex-1 min-h-0 outline-none ${view === 'list' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto'}`}
       >
         {view === 'list' && shown.length > 0 && (
+          // genişlik verilmez: her sütun içindeki en uzun ad kadar olur, adlar kesilmez
           <div className="flex flex-col flex-wrap content-start h-full p-2">
             {shown.map((o) => (
               <div
@@ -211,18 +218,18 @@ export function ObjectsTabView({
                   o.kind === 'procedure' ? L('Prosedür') : o.kind === 'function' ? L('Fonksiyon') : '',
                   o.comment ?? '',
                 ].filter(Boolean).join(' • ')}
-                className={`flex items-center gap-2 w-[260px] px-2 rounded-md text-[12px] shrink-0 cursor-default select-none ${selected === o.name ? '' : 'hover:bg-[var(--bg-hover)]'}`}
+                className={`flex items-center gap-2 min-w-[200px] pl-2 pr-5 rounded-md text-[12px] shrink-0 cursor-default select-none ${selected === o.name ? '' : 'hover:bg-[var(--bg-hover)]'}`}
                 style={{ height: ITEM_HEIGHT, background: selected === o.name ? 'var(--accent-soft)' : undefined }}
               >
-                <Icon size={12.5} className="shrink-0" style={{ color: 'var(--accent)' }} />
-                <span className="truncate font-mono-sql">{o.name}</span>
+                <ItemIcon kind={o.kind} />
+                <span className="whitespace-nowrap font-mono-sql">{o.name}</span>
               </div>
             ))}
           </div>
         )}
 
         {view === 'details' && (
-        <div className="min-w-[640px]">
+        <div style={{ minWidth: nameWidth + 480, '--ad': `${nameWidth}px` } as React.CSSProperties}>
           <div
             className="sticky top-0 z-10 flex border-b text-[11.5px] font-semibold select-none"
             style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
@@ -249,7 +256,7 @@ export function ObjectsTabView({
             >
               {columns.map((c) => (
                 <div key={c.key} className={`flex items-center gap-2 px-3 py-1 shrink-0 min-w-0 ${c.className}`}>
-                  {c.key === 'name' && <Icon size={12.5} className="shrink-0" style={{ color: 'var(--accent)' }} />}
+                  {c.key === 'name' && <ItemIcon kind={o.kind} />}
                   <span
                     className={`truncate ${c.key === 'comment' ? '' : 'font-mono-sql tabular-nums'}`}
                     style={{ color: c.key === 'name' ? 'var(--text)' : 'var(--text-muted)' }}
@@ -286,6 +293,16 @@ export function ObjectsTabView({
       </div>
     </div>
   )
+}
+
+/** Soldaki ağaçla aynı simge ve renk */
+function ItemIcon({ kind }: { kind: string }) {
+  const [Icon, color] =
+    kind === 'procedure' ? [FileCode2, 'var(--warn)'] as const
+    : kind === 'function' ? [FunctionSquare, 'var(--ok)'] as const
+    : kind === 'table' ? [Table2, 'var(--accent)'] as const
+    : [Eye, 'var(--pg)'] as const
+  return <Icon size={12.5} className="shrink-0" style={{ color }} />
 }
 
 function ToolButton({

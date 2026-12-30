@@ -277,7 +277,7 @@ export function App() {
       const tab: WorkspaceTab = {
         id: 'objects',
         kind: 'objects',
-        title: `${{ table: L('Tablolar'), view: L("View'lar"), function: L('Fonksiyonlar') }[objectKind]}: ${schema}`,
+        title: `${{ table: L('Tablolar'), view: L("View'lar"), function: L('Fonksiyonlar'), procedure: L('Prosedürler'), routine: L('Fonksiyonlar') }[objectKind]}: ${schema}`,
         connectionId: conn.id,
         database: db,
         schema,
@@ -530,7 +530,7 @@ export function App() {
     label,
     icon,
     color,
-    active: activeTab.kind === 'objects' && activeTab.objectKind === id,
+    active: activeTab.kind === 'objects' && (activeTab.objectKind === id || (id === 'routine' && (activeTab.objectKind === 'function' || activeTab.objectKind === 'procedure'))),
     onClick: () => withTarget((conn, db, schema) => openObjectsTab(conn, db, schema, id)),
   })
 
@@ -553,7 +553,7 @@ export function App() {
     [
       listItem('table', L('Tablo'), Table2, 'var(--accent)'),
       listItem('view', 'View', Eye, 'var(--pg)'),
-      listItem('function', L('Fonksiyon'), FunctionSquare, 'var(--ok)'),
+      listItem('routine', L('Fonksiyon'), FunctionSquare, 'var(--ok)'),
     ],
     [
       {

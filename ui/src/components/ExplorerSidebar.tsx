@@ -44,6 +44,7 @@ import {
   ConnectionProfile,
   DatabaseInfo,
   DbObjectInfo,
+  ObjectListKind,
   QueryResult,
   SchemaInfo,
 } from '../types/db'
@@ -104,7 +105,7 @@ interface ExplorerSidebarProps {
   onDebug: (conn: ConnectionProfile, db: string, schema: string, name: string) => void
   /** Araç çubuğu butonları son tıklanan veritabanı / şemaya göre çalışır */
   onSelectSchema: (conn: ConnectionProfile, db: string, schema?: string) => void
-  onOpenObjects: (conn: ConnectionProfile, db: string, schema: string, kind: 'table' | 'view') => void
+  onOpenObjects: (conn: ConnectionProfile, db: string, schema: string, kind: ObjectListKind) => void
   onToast: (type: 'success' | 'error' | 'info', title: string, detail?: string) => void
 }
 
@@ -896,6 +897,7 @@ export function ExplorerSidebar({
                                             open={isProcOpen}
                                             icon={<FileCode2 size={12} style={{ color: 'var(--warn)' }} />}
                                             onToggle={() => toggleExpand(procCatKey)}
+                                            onSelect={() => onOpenObjects(conn, db.name, s.name, 'procedure')}
                                           >
                                             {procedures.map((o) => (
                                               <ObjectRow
@@ -923,6 +925,7 @@ export function ExplorerSidebar({
                                             open={isFuncOpen}
                                             icon={<FunctionSquare size={12} style={{ color: 'var(--ok)' }} />}
                                             onToggle={() => toggleExpand(funcCatKey)}
+                                            onSelect={() => onOpenObjects(conn, db.name, s.name, 'function')}
                                           >
                                             {functions.map((o) => (
                                               <ObjectRow
