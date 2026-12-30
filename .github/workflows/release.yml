@@ -1,4 +1,5 @@
-# v1.0.0.0 gibi bir etiket gönderilince kurulum dosyasını derleyip GitHub Release yayımlar.
+# v1.0.0.0 gibi bir etiket gönderilince Windows ve Linux dosyalarını derleyip GitHub Release yayımlar.
+# Mac paketleri yayından sonra derlenip aynı sayfaya eklenir; GitHub'ın Mac sırası yayını bekletmez.
 name: Release
 
 on:
@@ -9,14 +10,17 @@ permissions:
   contents: write
 
 jobs:
-  unix:
+  linux:
     # unix.yml içindeki "ekle" işi burada çalışmaz, ama istediği izin verilmezse GitHub akışı başlatmaz
     permissions:
       contents: write
     uses: ./.github/workflows/unix.yml
+    with:
+      os: ubuntu-24.04
+      rid: linux-x64
 
   release:
-    needs: unix
+    needs: linux
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,8 +54,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: paket-*
-          merge-multiple: true
+          name: paket-linux-x64
           path: dist/installer
 
       - name: Release yayımla
@@ -60,3 +63,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # sürüm commit'inin açıklaması sürüm notu olur
         run: gh release create "$GITHUB_REF_NAME" dist/installer/* --title "dbZ ${GITHUB_REF_NAME#v}" --notes "$(git log -1 --format=%b)" --generate-notes --verify-tag
+
+  mac:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, rid: osx-arm64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+    permissions:
+      contents: write
+    uses: ./.github/workflows/unix.yml
+    with:
+      os: ${{ matrix.os }}
+      rid: ${{ matrix.rid }}
+      ekle: true

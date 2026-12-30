@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -23,7 +24,12 @@ public sealed class Updater
     // kurulum sihirbazıyla kurulmuş kopyada kaldırıcı bulunur; taşınabilir kopya kendini güncellemez
     private static bool Installed => File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
 
-    private sealed record Release(Version Version, string Notes, string? Url, string? Digest);
+    private sealed record Release(Version Version, string Notes, string? Url, string? Digest, bool Ready);
+
+    // Mac paketleri yayından sonra eklenir; dosyası gelmeden Mac'te "yeni sürüm" denmesin
+    private static readonly string? MacPackage = OperatingSystem.IsMacOS()
+        ? $"-macos-{(RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64")}.dmg"
+        : null;
 
     private static HttpClient CreateClient()
     {
@@ -46,20 +52,22 @@ public sealed class Updater
         if (!Version.TryParse(root.GetProperty("tag_name").GetString()?.TrimStart('v', 'V'), out var version)) return null;
         var notes = root.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
         string? url = null, digest = null;
+        var ready = MacPackage == null;
         foreach (var asset in root.GetProperty("assets").EnumerateArray())
         {
             var name = asset.GetProperty("name").GetString() ?? "";
+            if (MacPackage != null && name.EndsWith(MacPackage, StringComparison.OrdinalIgnoreCase)) ready = true;
             if (!name.StartsWith("dbZ-Setup-", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
             url = asset.GetProperty("browser_download_url").GetString();
             digest = asset.TryGetProperty("digest", out var d) ? d.GetString() : null;
         }
-        return new Release(Four(version), notes, url, digest);
+        return new Release(Four(version), notes, url, digest, ready);
     }
 
     public async Task<UpdateInfo> CheckAsync()
     {
         var release = await LatestAsync();
-        var available = release != null && release.Version > Current;
+        var available = release is { Ready: true } && release.Version > Current;
         return new UpdateInfo(
             Current.ToString(),
             release?.Version.ToString(),

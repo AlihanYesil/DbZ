@@ -4,7 +4,12 @@ name: Linux ve macOS
 on:
   push:
     branches: [main, linux-macos]
+  # release.yml her paketi ayrı çağırır
   workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      rid: { type: string, required: true }
+      ekle: { type: boolean, default: false }
 
 permissions:
   contents: read
@@ -16,10 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, rid: linux-x64 }
-          - { os: macos-15, rid: osx-arm64, arch: arm64 }
-          - { os: macos-15-intel, rid: osx-x64, arch: x64 }
+        include: >-
+          ${{ fromJSON(inputs.rid && format('[{{"os":"{0}","rid":"{1}"}}]', inputs.os, inputs.rid) ||
+          '[{"os":"ubuntu-24.04","rid":"linux-x64"},{"os":"macos-15","rid":"osx-arm64"},{"os":"macos-15-intel","rid":"osx-x64"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -49,7 +53,7 @@ jobs:
 
       - name: Paketle (macOS)
         if: runner.os == 'macOS'
-        run: bash packaging/macos/build.sh dist/publish "$VERSION" ${{ matrix.arch }} dist/paket
+        run: bash packaging/macos/build.sh dist/publish "$VERSION" "$(cut -d- -f2 <<< ${{ matrix.rid }})" dist/paket
 
       - name: Kur ve dene (Linux)
         if: runner.os == 'Linux'
@@ -83,9 +87,9 @@ jobs:
           name: paket-${{ matrix.rid }}
           path: dist/paket/*
 
-  # Windows sürümü zaten yayımlanmışsa Linux ve macOS dosyalarını aynı Release'e ekler; var olan dosyaya dokunmaz.
+  # Sürüm zaten yayımlanmışsa eksik Linux ve macOS dosyalarını aynı Release'e ekler; var olan dosyaya dokunmaz.
   ekle:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: inputs.ekle || github.ref == 'refs/heads/main'
     needs: paket
     runs-on: ubuntu-24.04
     permissions:
@@ -94,7 +98,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: paket-*
+          pattern: paket-${{ inputs.rid || '*' }}
           merge-multiple: true
           path: paket
       - env:
