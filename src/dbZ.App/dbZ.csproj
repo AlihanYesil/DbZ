@@ -14,7 +14,7 @@
     <ApplicationIcon>dbZ.ico</ApplicationIcon>
     <Company>dbZ</Company>
     <Product>dbZ</Product>
-    <Version>1.0.0.6</Version>
+    <Version>1.0.0.7</Version>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
