@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { HistoryEntry, SavedQuery } from '../types/db'
-import { formatRelativeTime } from '../lib/utils'
+import { formatRelativeTime, formatSeconds } from '../lib/utils'
 import { EngineBadge } from './EngineBadge'
 import { L } from '../i18n'
 
@@ -173,7 +173,7 @@ export function HistoryDrawer({
                         </span>
                       )}
                       <span className="inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                        <Clock size={11} /> {h.elapsedMs} ms
+                        <Clock size={11} /> {formatSeconds(h.elapsedMs)}
                       </span>
                     </div>
                     <span className="inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity font-medium" style={{ color: 'var(--accent)' }}>

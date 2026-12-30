@@ -50,11 +50,14 @@ internal sealed class SingleInstance : IDisposable
         if (Acquired(() => owner.WaitOne(0))) return new SingleInstance(owner, show, shown);
 
         AllowSetForegroundWindow(AnyProcess); // öne geçme hakkı şu an bu süreçte
-        shown.Reset();
-        show.Set();
-        // açık pencere o sırada kapanıyorsa sahiplik buraya geçer ve uygulama normal açılır
-        var result = 1;
-        if (Acquired(() => (result = WaitHandle.WaitAny([owner, shown], 10_000)) == 0)) return new SingleInstance(owner, show, shown);
+        // Birkaç dosya birlikte açılınca süreçler aynı anda haber verir ve yanıt yalnızca birine ulaşır: yanıt gelene dek yinelenir.
+        // Açık pencere o sırada kapanıyorsa sahiplik buraya geçer ve uygulama normal açılır.
+        var result = WaitHandle.WaitTimeout;
+        for (var i = 0; i < 20 && result == WaitHandle.WaitTimeout; i++)
+        {
+            show.Set();
+            if (Acquired(() => (result = WaitHandle.WaitAny([owner, shown], 500)) == 0)) return new SingleInstance(owner, show, shown);
+        }
         if (result == WaitHandle.WaitTimeout)
             MessageBox.Show(Msg.T("dbZ zaten açık ama yanıt vermiyor.", "dbZ is already open but not responding."), "dbZ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return null;
@@ -68,10 +71,14 @@ internal sealed class SingleInstance : IDisposable
     }
 
     /// <summary>Sonraki açılışlarda bu pencere öne getirilir.</summary>
-    public void Attach(Form form) => form.Shown += (_, _) =>
+    public void Attach(Form form, Action opened) => form.Shown += (_, _) =>
         _wait = ThreadPool.RegisterWaitForSingleObject(_show, (_, _) =>
         {
-            try { form.BeginInvoke(() => BringToFront(form)); }
+            try { form.BeginInvoke(() =>
+            {
+                BringToFront(form);
+                opened();
+            }); }
             catch (InvalidOperationException) { } // pencere kapandı
         }, null, Timeout.Infinite, false);
 

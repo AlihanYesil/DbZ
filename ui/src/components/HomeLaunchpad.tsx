@@ -10,7 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { ConnectionProfile, HistoryEntry } from '../types/db'
-import { formatRelativeTime } from '../lib/utils'
+import { formatRelativeTime, formatSeconds } from '../lib/utils'
 import { EngineBadge, DbzLogo } from './EngineBadge'
 import { ConnectionFiles } from './ConnectionFiles'
 import { L } from '../i18n'
@@ -220,7 +220,7 @@ export function HomeLaunchpad({
                         </div>
                       </div>
                       <span className="inline-flex items-center gap-1 text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                        <Clock size={11} /> {h.elapsedMs} ms
+                        <Clock size={11} /> {formatSeconds(h.elapsedMs)}
                       </span>
                     </div>
                   )

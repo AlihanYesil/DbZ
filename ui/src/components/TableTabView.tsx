@@ -25,7 +25,7 @@ import {
   TableStructure,
 } from '../types/db'
 import { rpc } from '../lib/rpc'
-import { fullTools, formatBytes, formatNumber, quoteIdent, toCsv, toInsertSql, toJson } from '../lib/utils'
+import { fullTools, formatBytes, formatSeconds, formatNumber, quoteIdent, toCsv, toInsertSql, toJson } from '../lib/utils'
 import { DataGrid, deleteRows, RowRef } from './DataGrid'
 import { SqlEditor } from './SqlEditor'
 import {
@@ -297,7 +297,7 @@ export function TableTabView({
           'success',
           L('Değişiklikler kaydedildi'),
           // res.inserted vb. trigger'ların yazdığı satırları da sayar; kullanıcıya gönderilen satır sayısı gösterilir
-          L('{0} eklendi, {1} güncellendi, {2} silindi ({3} ms)', payload.inserts.length, payload.updates.length, payload.deletes.length, res.elapsedMs)
+          L('{0} eklendi, {1} güncellendi, {2} silindi ({3})', payload.inserts.length, payload.updates.length, payload.deletes.length, formatSeconds(res.elapsedMs))
         )
         await loadData()
       }
@@ -984,7 +984,7 @@ export function TableTabView({
             sql={loaded?.sql ?? ''}
             recordText={recordText}
             countText={data?.totalCount != null ? L('Toplam {0} satır', data.totalCount.toLocaleString(locale)) : ''}
-            refreshedText={loaded ? L('Son yenileme {0} ({1} ms)', loaded.time, data?.elapsedMs ?? 0) : ''}
+            refreshedText={loaded ? L('Son yenileme {0} ({1})', loaded.time, formatSeconds(data?.elapsedMs ?? 0)) : ''}
           />
         </>
       )}

@@ -1,6 +1,12 @@
 import { CellValue, ConnectionProfile, DbEngine, ResultColumn } from '../types/db'
 import { L, locale } from '../i18n'
 
+/** Süre saniye olarak: "0,009 sn", "157,1 sn". */
+export function formatSeconds(ms: number): string {
+  const digits = ms < 10_000 ? { maximumFractionDigits: 3 } : { minimumFractionDigits: 1, maximumFractionDigits: 1 }
+  return L('{0} sn', (ms / 1000).toLocaleString(locale, digits))
+}
+
 export function formatBytes(bytes?: number | null): string {
   if (bytes == null || isNaN(bytes)) return '—'
   if (bytes < 1024) return `${bytes} B`

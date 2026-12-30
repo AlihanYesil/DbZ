@@ -243,6 +243,12 @@ public sealed class MainForm : Form
 
                 if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(method)) return;
 
+                if (method == "app.openFiles")
+                {
+                    SendOpenFiles(id);
+                    return;
+                }
+
                 var data = await _router.DispatchAsync(method, paramsEl);
                 PostResponse(new { id, ok = true, data });
             }
@@ -253,6 +259,34 @@ public sealed class MainForm : Form
             }
         });
     }
+
+    /// <summary>Sayfaya bekleyen dosya olduğunu haber verir; sayfa daha açılmadıysa açılınca kendisi sorar.</summary>
+    public void NotifyOpenFiles() => PostResponse(new { @event = "openFiles" });
+
+    // Sayfaya dosyanın kendisi (okuma ve yazma izniyle) verilir: Ctrl+S aynı dosyaya kaydeder
+    private void SendOpenFiles(string id) => BeginInvoke(() =>
+    {
+        if (IsDisposed || _webView.CoreWebView2 is not { } view) return;
+        var handles = new List<object>();
+        var files = new List<object>();
+        foreach (var path in OpenFiles.Take())
+        {
+            string? error = null;
+            try
+            {
+                if (!File.Exists(path)) error = Msg.T("Dosya bulunamadı.", "File not found.");
+                else handles.Add(view.Environment.CreateWebFileSystemFileHandle(path, CoreWebView2FileSystemHandlePermission.ReadWrite));
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+            files.Add(new { path, name = Path.GetFileName(path), error });
+        }
+        var json = JsonSerializer.Serialize(new { id, ok = true, data = files }, JsonOpts);
+        if (handles.Count > 0) view.PostWebMessageAsJson(json, handles);
+        else view.PostWebMessageAsJson(json);
+    });
 
     private void PostResponse(object payload)
     {

@@ -530,7 +530,7 @@ public sealed class MongoProvider : IDatabaseProvider
             }
 
             result.ElapsedMs = sw.ElapsedMilliseconds;
-            if (result.Columns.Count > 0) result.Messages.Add(Msg.T($"{result.RowCount:N0} belge döndü ({result.ElapsedMs} ms){(result.Truncated ? " — limit uygulandı" : "")}", $"{result.RowCount:N0} documents returned ({result.ElapsedMs} ms){(result.Truncated ? " — limit applied" : "")}"));
+            if (result.Columns.Count > 0) result.Messages.Add(Msg.T($"{result.RowCount:N0} belge döndü ({Msg.Seconds(result.ElapsedMs)}){(result.Truncated ? " — limit uygulandı" : "")}", $"{result.RowCount:N0} documents returned ({Msg.Seconds(result.ElapsedMs)}){(result.Truncated ? " — limit applied" : "")}"));
             return result;
         }
         catch (Exception ex)

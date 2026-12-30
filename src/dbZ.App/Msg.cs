@@ -21,11 +21,18 @@ public static class Msg
         catch { return false; }
     }
 
+    /// <summary>Süre saniye olarak: "0,009 sn", "157,1 sn".</summary>
+    public static string Seconds(long ms)
+    {
+        var text = (ms / 1000.0).ToString(ms < 10_000 ? "0.###" : "0.0", System.Globalization.CultureInfo.InvariantCulture);
+        return T($"{text.Replace('.', ',')} sn", $"{text} s");
+    }
+
     public static string Rows(int count, long ms, bool truncated) => T(
-        $"{count:N0} satır döndü ({ms} ms){(truncated ? " — limit uygulandı" : "")}",
-        $"{count:N0} rows returned ({ms} ms){(truncated ? " — limit applied" : "")}");
+        $"{count:N0} satır döndü ({Seconds(ms)}){(truncated ? " — limit uygulandı" : "")}",
+        $"{count:N0} rows returned ({Seconds(ms)}){(truncated ? " — limit applied" : "")}");
 
     public static string Done(long ms, long affected) => T(
-        $"Komut başarıyla çalıştırıldı ({ms} ms){(affected >= 0 ? $" • {affected:N0} satır etkilendi" : "")}",
-        $"Command completed ({ms} ms){(affected >= 0 ? $" • {affected:N0} rows affected" : "")}");
+        $"Komut başarıyla çalıştırıldı ({Seconds(ms)}){(affected >= 0 ? $" • {affected:N0} satır etkilendi" : "")}",
+        $"Command completed ({Seconds(ms)}){(affected >= 0 ? $" • {affected:N0} rows affected" : "")}");
 }

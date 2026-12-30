@@ -670,7 +670,7 @@ public sealed class SqlServerProvider : IDatabaseProvider
                 Rows = rows,
                 RowCount = rows.Count,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Messages = [Msg.T($"Tahmini plan alındı ({sw.ElapsedMilliseconds} ms). Sorgu çalıştırılmadı.", $"Estimated plan retrieved ({sw.ElapsedMilliseconds} ms). The query was not run.")],
+                Messages = [Msg.T($"Tahmini plan alındı ({Msg.Seconds(sw.ElapsedMilliseconds)}). Sorgu çalıştırılmadı.", $"Estimated plan retrieved ({Msg.Seconds(sw.ElapsedMilliseconds)}). The query was not run.")],
             };
         }
         catch (Exception ex)

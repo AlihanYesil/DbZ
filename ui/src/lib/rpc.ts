@@ -8,7 +8,7 @@ declare global {
     chrome?: {
       webview?: {
         postMessage: (msg: string) => void
-        addEventListener: (event: string, cb: (e: { data: string }) => void) => void
+        addEventListener: (event: string, cb: (e: { data: string; additionalObjects?: ArrayLike<unknown> }) => void) => void
         removeEventListener: (event: string, cb: (e: { data: string }) => void) => void
       }
     }
@@ -30,9 +30,15 @@ function ensureListener() {
   window.chrome?.webview?.addEventListener('message', (event) => {
     try {
       const payload = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
+      if (payload.event) return void window.dispatchEvent(new Event(`dbz-${payload.event}`))
       const req = pending.get(payload.id)
       if (!req) return
       pending.delete(payload.id)
+      if (payload.ok && event.additionalObjects?.length) {
+        // dosyalar: hatasız her kayda sırasıyla bir dosya düşer
+        let at = 0
+        for (const file of payload.data) if (!file.error) file.handle = event.additionalObjects[at++]
+      }
       if (payload.ok) req.resolve(payload.data)
       else req.reject(new Error(payload.error || L('Bilinmeyen hata')))
     } catch {

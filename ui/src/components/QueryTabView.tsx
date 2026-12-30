@@ -47,7 +47,7 @@ import { ParamsDialog } from './ParamsDialog'
 import { RunRoutineDialog } from './RunRoutineDialog'
 import { bareCall, definedRoutine, ObjectRef, ParamValue, signature } from '../lib/routines'
 import { dbQuery } from '../lib/dbQuery'
-import { fullTools, toCsv, toInsertSql, toJson } from '../lib/utils'
+import { formatSeconds, fullTools, toCsv, toInsertSql, toJson } from '../lib/utils'
 import { SqlEditor, EditorSelectionMeta } from './SqlEditor'
 import { QueryBuilder } from './QueryBuilder'
 import { DataGrid } from './DataGrid'
@@ -73,6 +73,9 @@ interface QueryTabViewProps {
   onFileOpened: (handle: SqlHandle, text: string) => void
   onFileSaved: (name: string, text: string) => void
 }
+
+/** "Limitsiz"de bile bundan fazlası istenmez: 1,2 milyon satır ölçümde 2,6 GB bellek tuttu. */
+const SAFE_ROWS = 1_000_000
 
 interface NamedResult {
   id: string
@@ -175,7 +178,7 @@ export function QueryTabView({
   const [results, setResults] = useState<NamedResult[]>([])
   const [activeResultIdx, setActiveResultIdx] = useState(0)
   const [resultView, setResultView] = useState<'grid' | 'messages' | 'json' | 'chart' | 'plan'>('grid')
-  const [maxRows, setMaxRows] = useState(1000)
+  const [maxRows, setMaxRows] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [splitPct, setSplitPct] = useState(40)
   // sonuç başına: düzenlenebilirlik ve kaydedilmemiş değişiklikler
@@ -243,7 +246,15 @@ export function QueryTabView({
   }, [])
 
   const activeNamed = results[activeResultIdx] ?? results[0] ?? null
-  const result = activeNamed?.result ?? null
+  const fetched = activeNamed?.result ?? null
+  const editing = activeNamed ? pendingCount(pending[activeNamed.id] ?? emptyPending()) > 0 : false
+  // Satır sınırı düşürülünce gelen satırlardan ilkleri gösterilir; bekleyen düzenleme varken satır gizlenmez
+  const result = useMemo<QueryResult | null>(
+    () => (fetched && maxRows > 0 && fetched.rows.length > maxRows && !editing ? { ...fetched, rows: fetched.rows.slice(0, maxRows), rowCount: maxRows, truncated: true } : fetched),
+    [fetched, maxRows, editing]
+  )
+  // sınır yükseltildi ama sunucudan o kadar satır istenmemişti
+  const more = Boolean(fetched?.ok && fetched.truncated && !activeNamed?.plan && (maxRows || SAFE_ROWS) > fetched.rows.length)
 
   const unsaved = Object.values(pending).some((p) => pendingCount(p) > 0)
 
@@ -270,7 +281,7 @@ export function QueryTabView({
       sql: named.sql,
       // başka veritabanına geçildiyse sekmenin oturumuna dokunulmaz
       sessionId: named.database === database ? tabId : undefined,
-      maxRows,
+      maxRows: maxRows || SAFE_ROWS,
       noHistory: true,
       requestId: `q_${Date.now()}_r`,
     })
@@ -279,8 +290,43 @@ export function QueryTabView({
     else onToast('error', L('Kaydedildi ama sonuç yenilenemedi'), res.error ?? undefined)
   }
 
+  /** Aynı komutu yeni satır sınırıyla yeniden çalıştırır; diğer sonuçlar ve düzenleyicideki metin değişmez. */
+  const fetchMore = async (named: NamedResult) => {
+    if (running) return
+    if (editing) return onToast('error', L('Önce değişiklikleri kaydedin ya da geri alın'), L('Sonuçlarda kaydedilmemiş değişiklik var.'))
+    const requestId = `q_${Date.now()}_m`
+    activeReqRef.current = requestId
+    setRunning(true)
+    try {
+      const res = await rpc<QueryResult>('query.execute', {
+        connectionId: named.connectionId,
+        database: named.database,
+        sql: named.sql,
+        sessionId: named.connectionId === connection.id && named.database === database ? tabId : undefined,
+        maxRows: maxRows || SAFE_ROWS,
+        noHistory: true,
+        requestId,
+      })
+      if (res.ok) setResults((prev) => prev.map((r) => (r.id === named.id ? { ...r, result: res } : r)))
+      else if (!res.cancelled) onToast('error', L('Satırlar getirilemedi'), res.error ?? undefined)
+    } catch (e) {
+      onToast('error', L('Satırlar getirilemedi'), (e as Error).message)
+    } finally {
+      activeReqRef.current = null
+      setRunning(false)
+    }
+  }
+
+  const databaseRef = useRef<HTMLSelectElement>(null)
+  const unchosen = database === '' && connection.engine !== 'sqlite' && connection.engine !== 'oracle'
+
   // ":ad" parametresi olan sorguda önce değerler sorulur
   const runStatements = (statements: string[], labelPrefix: string, method: 'query.execute' | 'query.plan' = 'query.execute') => {
+    if (unchosen) {
+      onToast('error', L('Veritabanı seçiniz'), L('Sorgunun hangi veritabanında çalışacağını kırmızı çerçeveli listeden seçin.'))
+      databaseRef.current?.focus()
+      return
+    }
     const go = () => {
       const names = findParams(statements, connection.engine)
       if (names.length) setAsking({ names, statements, label: labelPrefix, method })
@@ -319,7 +365,7 @@ export function QueryTabView({
             connectionId: connection.id,
             database,
             sql: stmt,
-            maxRows,
+            maxRows: maxRows || SAFE_ROWS,
             requestId: reqId,
             sessionId: tabId,
           })
@@ -854,6 +900,8 @@ export function QueryTabView({
           )}
 
           <select
+            ref={databaseRef}
+            aria-label={L('Veritabanı')}
             value={database}
             onChange={(e) => {
               // veritabanı değişince sekmenin bağlantısı yenilenir, açık işlem geri alınır
@@ -863,12 +911,13 @@ export function QueryTabView({
             className="px-2 py-1 rounded-lg text-[11.5px] font-mono-sql outline-none border"
             style={{
               background: 'var(--bg-editor)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--text)',
+              borderColor: unchosen ? 'var(--err)' : 'var(--border-strong)',
+              color: unchosen ? 'var(--err)' : 'var(--text)',
             }}
           >
+            {unchosen && <option value="" disabled>{L('Veritabanı seçiniz')}</option>}
             {databases.length === 0 ? (
-              <option value={database}>{database}</option>
+              !unchosen && <option value={database}>{database}</option>
             ) : (
               databases.map((d) => (
                 <option key={d.name} value={d.name}>
@@ -1053,7 +1102,7 @@ export function QueryTabView({
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                  <Clock size={11} /> {result.elapsedMs} ms
+                  <Clock size={11} /> {formatSeconds(result.elapsedMs)}
                 </span>
                 {result.truncated && (
                   <span
@@ -1132,6 +1181,30 @@ export function QueryTabView({
             </div>
           )}
         </div>
+
+        {more && activeNamed && (
+          <div className="flex items-center gap-3 px-3 py-1.5 border-b text-[12px] shrink-0" style={{ background: 'var(--warn-soft)', borderColor: 'var(--border)' }}>
+            <span>{L('İlk {0} satır getirildi, devamı var.', fetched!.rows.length.toLocaleString(locale))}</span>
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => void fetchMore(activeNamed)}
+              title={L('Komut sunucuda yeniden çalışır; ilk çalıştırma {0} sürdü', formatSeconds(fetched!.elapsedMs))}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-white disabled:opacity-40"
+              style={{ background: 'var(--accent-solid)' }}
+            >
+              {running ? <Loader2 size={12} className="animate-spin" /> : <Play size={11} fill="currentColor" />}
+              {maxRows === 0 ? L('Yeniden çalıştır, tümünü getir') : L('Yeniden çalıştır, {0} satır getir', maxRows.toLocaleString(locale))}
+            </button>
+            <span style={{ color: 'var(--text-muted)' }}>{L('İlk çalıştırma {0} sürdü', formatSeconds(fetched!.elapsedMs))}</span>
+          </div>
+        )}
+
+        {fetched?.truncated && fetched.rows.length >= SAFE_ROWS && (
+          <div className="px-3 py-1.5 border-b text-[12px] shrink-0" style={{ background: 'var(--warn-soft)', borderColor: 'var(--border)' }}>
+            {L('Bellek dolmasın diye ilk {0} satır getirildi, devamı var. Sorguyu WHERE ile daraltın.', SAFE_ROWS.toLocaleString(locale))}
+          </div>
+        )}
 
         {/* Result Body */}
         <div className="flex-1 overflow-hidden">

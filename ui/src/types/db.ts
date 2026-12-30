@@ -219,6 +219,8 @@ export type WorkspaceTab =
       sql: string
       /** sekme açılırkenki metin: değişmediyse kapatırken sorulmaz */
       openedSql?: string
+      /** Windows'tan açılan dosyanın yolu: yeniden açılınca aynı sekme öne gelir */
+      filePath?: string
       dirty?: boolean
       savedQueryId?: string
     }

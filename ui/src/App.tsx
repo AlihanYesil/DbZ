@@ -63,7 +63,8 @@ import { OthersTabView } from './components/OthersTabView'
 import { BackupModal } from './components/BackupModal'
 import { TabMenu } from './components/TabMenu'
 import { databaseKey, OpenDatabase } from './lib/paletteSearch'
-import { sqlHandles } from './lib/sqlFile'
+import { SqlFile, sqlHandles, takeOpenedFiles } from './lib/sqlFile'
+import { OpenFileDialog } from './components/OpenFileDialog'
 import { hasUnsavedQuery, loadWorkspace, saveWorkspace } from './lib/workspace'
 import { ImportModal, ImportPreset } from './components/ImportModal'
 import type { TableMenuRequest } from './components/ExplorerSidebar'
@@ -137,6 +138,8 @@ export function App() {
     applyTheme(themeId)
   }, [themeId])
 
+  // bağlantı listesi okundu mu
+  const [ready, setReady] = useState(false)
   const loadInitialData = useCallback(async () => {
     try {
       const [conns, hist, saved] = await Promise.all([
@@ -153,6 +156,7 @@ export function App() {
     } catch {
       // ignore on first browser mount
     }
+    setReady(true)
   }, [activeConnectionId])
 
   useEffect(() => {
@@ -186,12 +190,13 @@ export function App() {
     setConnectedIds((prev) => new Set(prev).add(conn.id))
     setLatencyByConn((prev) => ({ ...prev, [conn.id]: res.latencyMs }))
     setActiveConnectionId(conn.id)
-    if (conn.engine !== 'redis') void ensureCompletions(conn.id, conn.database)
+    if (conn.engine !== 'redis' && conn.database) void ensureCompletions(conn.id, conn.database)
   }, [ensureCompletions])
 
   const openQueryTab = useCallback(
     (conn: ConnectionProfile, db?: string, sql = '', title?: string) => {
-      const targetDb = db || conn.database
+      // '' = veritabanını kullanıcı seçecek
+      const targetDb = db ?? conn.database
       // Redis'te SQL sekmesi yerine anahtar ekranı açılır; aynı db için tek sekme
       if (conn.engine === 'redis') {
         const redisId = `redis_${conn.id}_${targetDb || '0'}`
@@ -212,11 +217,68 @@ export function App() {
       ])
       setActiveTabId(id)
       setActiveConnectionId(conn.id)
-      void ensureCompletions(conn.id, targetDb)
+      if (targetDb) void ensureCompletions(conn.id, targetDb)
       return id
     },
     [tabs, ensureCompletions]
   )
+
+  // ───────── Windows'tan "dbZ ile aç" denen .sql dosyaları ─────────
+  const [openedFiles, setOpenedFiles] = useState<SqlFile[]>([])
+  const fileConnections = connections.filter((c) => c.engine !== 'redis')
+
+  const openFiles = (files: SqlFile[], conn: ConnectionProfile) => {
+    setOpenedFiles([])
+    localStorage.setItem('dbz_file_connection', conn.id)
+    // dosyanın hangi veritabanına ait olduğu bilinemez: kullanıcı seçer
+    const database = conn.engine === 'sqlite' || conn.engine === 'oracle' ? conn.database : ''
+    for (const file of files) {
+      const id = openQueryTab(conn, database, file.text, file.name)
+      if (!id) continue
+      sqlHandles.set(id, file.handle)
+      setTabs((prev) => prev.map((t) => (t.id === id && t.kind === 'query' ? { ...t, filePath: file.path } : t)))
+    }
+  }
+
+  // Veritabanı seçilmemiş sorgu sekmesi açıkken seçim listesi dolu olsun
+  const current = tabs.find((t) => t.id === activeTabId)
+  const choosing = ready && current?.kind === 'query' && current.database === '' && !databasesByConn[current.connectionId] ? current.connectionId : null
+  useEffect(() => {
+    const conn = connections.find((c) => c.id === choosing)
+    if (!conn) return
+    connectConnection(conn)
+      .then(() => rpc<DatabaseInfo[]>('schema.databases', { connectionId: conn.id }))
+      .then((dbs) => setDatabasesByConn((prev) => ({ ...prev, [conn.id]: dbs })))
+      .catch((e: Error) => toast('error', L('{0} bağlanamadı', conn.name), e.message))
+  }, [choosing])
+
+  const receiveFiles = async () => {
+    const files = await takeOpenedFiles((name, error) => toast('error', L('{0} açılamadı', name), error)).catch(() => [])
+    const fresh: SqlFile[] = []
+    for (const file of files) {
+      const open = tabs.find((t) => t.kind === 'query' && t.filePath?.toLowerCase() === file.path.toLowerCase())
+      if (!open) {
+        fresh.push(file)
+        continue
+      }
+      // zaten açık: kaydedilmemiş düzenleme varsa ona dokunulmaz, yoksa dosyanın son hâli gelir
+      sqlHandles.set(open.id, file.handle)
+      setTabs((prev) => prev.map((t) => (t.id === open.id && t.kind === 'query' && t.sql === t.openedSql ? { ...t, sql: file.text, openedSql: file.text } : t)))
+      setActiveTabId(open.id)
+    }
+    if (!fresh.length) return
+    if (fileConnections.length === 1) openFiles(fresh, fileConnections[0])
+    else setOpenedFiles((prev) => [...prev.filter((p) => !fresh.some((f) => f.path === p.path)), ...fresh])
+  }
+  const receiveRef = useRef(receiveFiles)
+  receiveRef.current = receiveFiles
+  useEffect(() => {
+    if (!ready) return
+    const receive = () => void receiveRef.current()
+    receive()
+    window.addEventListener('dbz-openFiles', receive)
+    return () => window.removeEventListener('dbz-openFiles', receive)
+  }, [ready])
 
   const openTableTab = useCallback(
     (conn: ConnectionProfile, db: string, obj: DbObjectInfo, initialSubTab: 'data' | 'structure' | 'ddl' = 'data') => {
@@ -1054,10 +1116,10 @@ export function App() {
                           return
                         }
                         sqlHandles.set(tab.id, handle)
-                        setTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'query' ? { ...t, sql: text, openedSql: text, title: handle.name } : t)))
+                        setTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'query' ? { ...t, sql: text, openedSql: text, title: handle.name, filePath: handle.path } : t)))
                       }}
                       onFileSaved={(name, text) =>
-                        setTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'query' ? { ...t, openedSql: text, title: name } : t)))
+                        setTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'query' ? { ...t, openedSql: text, title: name, filePath: sqlHandles.get(tab.id)?.path } : t)))
                       }
                     />
                   </div>
@@ -1159,6 +1221,17 @@ export function App() {
             setConnModal({ open: false, editing: null })
             toast('success', L('Bağlantı kaydedildi'), saved.name)
           }}
+        />
+      )}
+
+      {openedFiles.length > 0 && !connModal.open && (
+        <OpenFileDialog
+          names={openedFiles.map((f) => f.name)}
+          connections={fileConnections}
+          preferred={activeTab.kind !== 'home' ? activeTab.connectionId : localStorage.getItem('dbz_file_connection') ?? undefined}
+          onPick={(conn) => openFiles(openedFiles, conn)}
+          onNewConnection={() => setConnModal({ open: true, editing: null })}
+          onClose={() => setOpenedFiles([])}
         />
       )}
 
