@@ -841,7 +841,7 @@ export function TableTabView({
                   disabled={saving}
                   onClick={() => handleSaveChanges(false)}
                   className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11.5px] font-semibold text-white"
-                  style={{ background: 'var(--ok)' }}
+                  style={{ background: 'var(--ok-solid, var(--ok))' }}
                 >
                   {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} {L('Kaydet')}
                   <span className="text-[10px] opacity-80 font-mono-sql">Ctrl+S</span>
@@ -1145,7 +1145,7 @@ export function TableTabView({
                   handleSaveChanges(false)
                 }}
                 className="px-4 py-1.5 rounded-lg text-[12px] font-semibold text-white"
-                style={{ background: 'var(--ok)' }}
+                style={{ background: 'var(--ok-solid, var(--ok))' }}
               >
                 {L('Şimdi Uygula')}
               </button>

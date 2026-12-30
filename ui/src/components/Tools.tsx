@@ -566,7 +566,7 @@ function Jobs({ connections, initial, busy, setBusy }: BodyProps) {
         <div style={{ color: 'var(--text-muted)' }}>{L('Zamanlanmış işler dbZ kapalıyken de, bilgisayar açık ve oturumunuz açıkken çalışır.')}</div>
         <div className="flex gap-2">
           <button type="button" disabled={busy || !job.name || !conn} onClick={() => void save()} className={BUTTON} style={primary}>{L('Kaydet')}</button>
-          <button type="button" disabled={busy || !job.name || !conn} onClick={() => void run()} className={BUTTON} style={{ background: 'var(--ok)' }}>{busy && <Loader2 size={13} className="animate-spin" />} {L('Kaydet ve şimdi çalıştır')}</button>
+          <button type="button" disabled={busy || !job.name || !conn} onClick={() => void run()} className={BUTTON} style={{ background: 'var(--ok-solid, var(--ok))' }}>{busy && <Loader2 size={13} className="animate-spin" />} {L('Kaydet ve şimdi çalıştır')}</button>
           {job.id && <button type="button" disabled={busy} onClick={() => void act(async () => { await rpc('jobs.delete', { id: job.id }); setJob({ ...EMPTY, connectionId: usable[0]?.id ?? '' }); return L('Silindi.') })} className={BUTTON} style={{ background: 'var(--err)' }}>{L('Sil')}</button>}
         </div>
         <div>{message}</div>

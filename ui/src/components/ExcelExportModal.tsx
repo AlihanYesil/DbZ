@@ -112,7 +112,7 @@ export function ExcelExportModal({ name, page, loadAll, allOnly, onClose, onToas
           <button type="button" onClick={onClose} disabled={busy} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-35">
             {L('Vazgeç')}
           </button>
-          <button type="button" onClick={save} disabled={busy || picked.size === 0} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent)', color: '#fff' }}>
+          <button type="button" onClick={save} disabled={busy || picked.size === 0} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent-solid)', color: '#fff' }}>
             {busy && <Loader2 size={13} className="animate-spin" />} {L('Kaydet')}
           </button>
         </div>

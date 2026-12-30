@@ -272,7 +272,7 @@ function Shell(props: { title: string; busy: boolean; error: string; okLabel: st
         </div>
         <div className="flex justify-end gap-2 px-4 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
           <button type="button" onClick={props.onClose} disabled={props.busy} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">{L('Vazgeç')}</button>
-          <button type="button" onClick={props.onOk} disabled={props.busy || props.disabled} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white disabled:opacity-40" style={{ background: props.danger ? 'var(--err)' : 'var(--accent)' }}>
+          <button type="button" onClick={props.onOk} disabled={props.busy || props.disabled} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white disabled:opacity-40" style={{ background: props.danger ? 'var(--err)' : 'var(--accent-solid)' }}>
             {props.busy && <Loader2 size={13} className="animate-spin" />} {props.okLabel}
           </button>
         </div>

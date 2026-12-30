@@ -40,20 +40,22 @@ export interface EditorSelectionMeta {
   totalStatements: number
 }
 
+// --sx-*: kendi sözdizimi renkleri olan temalar (Cobalt 2) index.css'te verir
 const darkHighlight = HighlightStyle.define([
-  { tag: t.keyword, color: '#7dd3fc', fontWeight: '600' },
-  { tag: [t.name, t.deleted, t.character, t.propertyName, t.macroName], color: '#e2e8f0' },
-  { tag: [t.function(t.variableName), t.labelName], color: '#c4b5fd' },
-  { tag: [t.color, t.constant(t.name), t.standard(t.name)], color: '#fca5a5' },
-  { tag: [t.definition(t.name), t.separator], color: '#94a3b8' },
-  { tag: [t.typeName, t.className, t.number, t.changed, t.annotation, t.modifier, t.self, t.namespace], color: '#fbbf24' },
-  { tag: [t.operator, t.operatorKeyword], color: '#38bdf8' },
-  { tag: [t.url, t.escape, t.regexp, t.link, t.special(t.string)], color: '#5eead4' },
-  { tag: [t.meta, t.comment], color: '#64748b', fontStyle: 'italic' },
-  { tag: t.string, color: '#6ee7b7' },
-  { tag: t.bool, color: '#f472b6', fontWeight: '600' },
-  { tag: t.null, color: '#f87171', fontWeight: '600' },
-  { tag: t.punctuation, color: '#94a3b8' },
+  { tag: t.keyword, color: 'var(--sx-keyword, #7dd3fc)', fontWeight: '600' },
+  { tag: [t.name, t.deleted, t.character, t.propertyName, t.macroName], color: 'var(--sx-name, #e2e8f0)' },
+  { tag: [t.function(t.variableName), t.labelName], color: 'var(--sx-function, #c4b5fd)' },
+  { tag: [t.color, t.constant(t.name), t.standard(t.name)], color: 'var(--sx-constant, #fca5a5)' },
+  { tag: [t.definition(t.name), t.separator], color: 'var(--sx-punctuation, #94a3b8)' },
+  { tag: t.number, color: 'var(--sx-number, #fbbf24)' },
+  { tag: [t.typeName, t.className, t.changed, t.annotation, t.modifier, t.self, t.namespace], color: 'var(--sx-type, #fbbf24)' },
+  { tag: [t.operator, t.operatorKeyword], color: 'var(--sx-operator, #38bdf8)' },
+  { tag: [t.url, t.escape, t.regexp, t.link, t.special(t.string)], color: 'var(--sx-special, #5eead4)' },
+  { tag: [t.meta, t.comment], color: 'var(--sx-comment, #64748b)', fontStyle: 'italic' },
+  { tag: t.string, color: 'var(--sx-string, #6ee7b7)' },
+  { tag: t.bool, color: 'var(--sx-number, #f472b6)', fontWeight: '600' },
+  { tag: t.null, color: 'var(--sx-number, #f87171)', fontWeight: '600' },
+  { tag: t.punctuation, color: 'var(--sx-punctuation, #94a3b8)' },
 ])
 
 const lightHighlight = HighlightStyle.define([

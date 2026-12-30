@@ -642,7 +642,7 @@ export function ImportModal({
             {L('Geri')}
           </button>
           {step < 5 ? (
-            <button type="button" onClick={next} disabled={!canNext || busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent)', color: '#fff' }}>
+            <button type="button" onClick={next} disabled={!canNext || busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent-solid)', color: '#fff' }}>
               {busy && <Loader2 size={13} className="animate-spin" />} {L('İleri')}
             </button>
           ) : running ? (
@@ -654,7 +654,7 @@ export function ImportModal({
               {finished && (
                 <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg hover:bg-[var(--bg-hover)]">{L('Kapat')}</button>
               )}
-              <button type="button" onClick={start} disabled={destructive && !confirmed} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent)', color: '#fff' }}>
+              <button type="button" onClick={start} disabled={destructive && !confirmed} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--accent-solid)', color: '#fff' }}>
                 <Play size={12} /> {finished ? L('Tekrar başlat') : L('Başlat')}
               </button>
             </div>

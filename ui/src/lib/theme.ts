@@ -9,6 +9,7 @@ export const THEMES = [
   { id: 'dark', name: L('Gece'), mode: 'dark', colors: ['#0b0d14', '#121620', '#38bdf8'] },
   { id: 'graphite', name: L('Grafit'), mode: 'dark', colors: ['#2b2d30', '#1e1f22', '#4d9de8'] },
   { id: 'navy', name: L('Lacivert'), mode: 'dark', colors: ['#122036', '#172842', '#60a5fa'] },
+  { id: 'cobalt2', name: 'Cobalt 2', mode: 'dark', colors: ['#15232d', '#193549', '#ffc600'] },
   { id: 'light', name: L('Açık'), mode: 'light', colors: ['#ffffff', '#ffffff', '#0284c7'] },
   { id: 'sky', name: L('Açık Mavi'), mode: 'light', colors: ['#dfebf9', '#f8fbff', '#2563eb'] },
 ] as const satisfies readonly { id: string; name: string; mode: ThemeMode; colors: readonly [string, string, string] }[]
