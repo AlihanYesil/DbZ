@@ -103,8 +103,8 @@ Testler `ui` klasöründe `npm test` ile çalışır.
 Sürüm numarasını `src/dbZ.App/dbZ.csproj` içinde güncelleyip aynı numarayla etiket gönderin:
 
 ```powershell
-git tag v1.0.0.6
-git push origin v1.0.0.6
+git tag v1.0.0.7
+git push origin v1.0.0.7
 ```
 
 GitHub Actions Windows ve Linux dosyalarını derleyip Release olarak yayımlar; macOS dosyaları derlenince aynı sayfaya eklenir. Mac işi GitHub'da boş bilgisayar bulamayıp düşerse **Re-run failed jobs** yeterlidir. Release notunu sonradan GitHub'da düzenleyebilirsiniz; kullanıcılar güncelleme kartında o notu görür.
