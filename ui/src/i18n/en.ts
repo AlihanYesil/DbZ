@@ -1273,6 +1273,8 @@ export const en: Record<string, string> = {
   'Yeniden adlandırıldı': 'Renamed',
   'Yeniden adlandırınca bu veritabanına açık tüm bağlantılar kesilir; eski adı kullanan uygulamalar bağlanamaz.': 'Renaming drops all open connections to this database; applications using the old name cannot connect.',
   'Yenile': 'Refresh',
+  'Yenile (F5)': 'Refresh (F5)',
+  'Açık tabloyu yenile': 'Refresh the open table',
   'Yerel .NET 10': 'Native .NET 10',
   'Yerel dosya': 'Local file',
   'Yetki verilecek kullanıcı yok.': 'There is no user to grant to.',

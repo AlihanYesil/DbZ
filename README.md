@@ -61,6 +61,7 @@ Bu denetim için yalnızca `api.github.com` adresine istek gider; bağlantı bil
 | `Ctrl + S` / `Ctrl + O` | Sorguyu dosyaya kaydet / dosyadan aç |
 | `Ctrl + Shift + H` | Sorgu geçmişi |
 | `F2` / `Enter` | Seçili hücreyi düzenle |
+| `F5` (tablo ekranında) | Açık tabloyu yenile |
 | `Ctrl + W` | Sekmeyi kapat |
 | `Esc` | Hücre düzenlemeyi geri al |
 

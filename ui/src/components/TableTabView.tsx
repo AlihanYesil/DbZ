@@ -580,6 +580,32 @@ export function TableTabView({
     else setConfirmAction({ run })
   }
 
+  // F5 ve Yenile düğmeleri: görünen alt sekmeyi yeniler
+  const refresh = () => {
+    if (subTab === 'data') guard(() => void loadData())
+    else void loadStructure()
+  }
+  const refreshRef = useRef(refresh)
+  refreshRef.current = () => {
+    if (!loading && !loadingStruct && !saving) refresh()
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F5' || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+      if (!rootRef.current?.offsetParent) return
+      e.preventDefault()
+      // Üstte pencere açıkken arkadaki tablo yenilenmez
+      if (e.repeat || document.querySelector('.fixed.inset-0')) return
+      // Açık hücre düzenlemesi önce tamamlanır ki yazılan değer sorulmadan silinmesin
+      const active = document.activeElement as HTMLElement | null
+      if (active?.closest('[data-cell]')) active.blur()
+      setTimeout(() => refreshRef.current(), 0)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
   // Kayıtlar: önce sayfadaki satırlar, sonra eklenecek yeni satırlar
   const rowCount = data?.rows.length ?? 0
   const recordCount = rowCount + pendingInserts.length
@@ -725,10 +751,10 @@ export function TableTabView({
           </div>
           <button
             type="button"
-            onClick={() => (subTab === 'data' ? loadData() : loadStructure())}
+            onClick={refresh}
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]"
             style={{ color: 'var(--text-secondary)' }}
-            title={L('Yenile')}
+            title={L('Yenile (F5)')}
           >
             <RefreshCw size={13.5} className={loading || loadingStruct ? 'animate-spin' : ''} />
           </button>
@@ -940,7 +966,7 @@ export function TableTabView({
               ;(document.activeElement as HTMLElement | null)?.blur()
               setTimeout(discardChanges, 0)
             }}
-            onRefresh={() => guard(() => void loadData())}
+            onRefresh={refresh}
             onStop={stopLoading}
             {...nav}
             page={page}

@@ -242,6 +242,7 @@ export function HomeLaunchpad({
               <ShortcutRow keys="Esc" label={L('Seçimi kapat / değişiklikleri geri al')} />
               <ShortcutRow keys="Ctrl + S" label={L('Kaydet (sorgu / tablo değişiklikleri)')} />
               <ShortcutRow keys="F2" label={L('Seçili hücreyi düzenle')} />
+              <ShortcutRow keys="F5" label={L('Açık tabloyu yenile')} />
               <ShortcutRow keys="Ctrl + W" label={L('Sekmeyi kapat')} />
             </div>
           </div>

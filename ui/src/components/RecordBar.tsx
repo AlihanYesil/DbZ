@@ -86,7 +86,7 @@ export function RecordBar(p: RecordBarProps) {
               <IconBtn title={L('Değişiklikleri geri al (Esc)')} dim={!p.dirty} color="var(--err)" onClick={p.onDiscard}><X size={15} /></IconBtn>
             </>
           )}
-          <IconBtn title={L('Yenile')} onClick={p.onRefresh}><RefreshCw size={14} className={p.loading ? 'animate-spin' : ''} /></IconBtn>
+          <IconBtn title={L('Yenile (F5)')} onClick={p.onRefresh}><RefreshCw size={14} className={p.loading ? 'animate-spin' : ''} /></IconBtn>
           <IconBtn title={L('Çalışan sorguyu durdur')} disabled={!p.loading} color="var(--err)" onClick={p.onStop}><Square size={12} fill="currentColor" /></IconBtn>
         </div>
 
