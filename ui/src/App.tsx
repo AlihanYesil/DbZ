@@ -76,6 +76,12 @@ export function App() {
   const [themeId, setThemeId] = useState(savedTheme)
   const theme = themeMode(themeId)
   const [themeMenu, setThemeMenu] = useState(false)
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    rpc<{ version?: string }>('app.info')
+      .then((info) => setVersion(info?.version ?? ''))
+      .catch(() => {})
+  }, [])
   const [connections, setConnections] = useState<ConnectionProfile[]>([])
   const [connectedIds, setConnectedIds] = useState<Set<string>>(new Set())
   const [latencyByConn, setLatencyByConn] = useState<Record<string, number>>({})
@@ -641,6 +647,16 @@ export function App() {
             <span className="text-[14px] font-bold tracking-tight">
               db<span style={{ color: 'var(--accent)' }}>Z</span>
             </span>
+            {version && (
+              <span
+                data-version
+                title={L('Yüklü sürüm: {0}', version)}
+                className="px-1.5 py-0.5 rounded-md border text-[10.5px] leading-none font-medium tabular-nums whitespace-nowrap"
+                style={{ background: 'var(--bg-editor)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+              >
+                v{version}
+              </span>
+            )}
           </button>
 
         </div>

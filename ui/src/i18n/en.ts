@@ -328,6 +328,7 @@ export const en: Record<string, string> = {
   'Bilinmeyen hata': 'Unknown error',
   'Yeni sürümü indirme sayfasından alın.': 'Get the new version from the download page.',
   'Yeni sürüm {0}': 'New version {0}',
+  'Yüklü sürüm: {0}': 'Installed version: {0}',
   'Güncelleme hazır': 'Update available',
   'dbZ {0} yayımlandı. Kullandığınız sürüm {1}.': 'dbZ {0} has been released. You have {1}.',
   'Güncelleme indirilip kurulacak; uygulama kapanır ve yeniden açılır.': 'The update will be downloaded and installed; the app closes and reopens.',
