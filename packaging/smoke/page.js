@@ -33,7 +33,8 @@ if (!list.some((c) => c.name === 'smoke')) {
   await query(pg.id, 'select 1')
   sessionStorage.setItem('loaded', performance.timeOrigin + nav.domContentLoadedEventEnd)
   const sql = 'SELECT * FROM olcum'
-  const tabs = JSON.stringify({ tabs: [{ id: 'q1', kind: 'query', title: 'smoke', connectionId: c.id, database: 'main', sql, openedSql: sql }], activeTabId: 'q1' })
+  // eski sürümün kaydındaki kaydedilmemiş sorgu ilk açılışta bir kez geri gelir (workspace.ts)
+  const tabs = JSON.stringify({ tabs: [{ id: 'q1', kind: 'query', title: 'smoke-sorgu', connectionId: c.id, database: 'main', sql, openedSql: '' }] })
   window.addEventListener('pagehide', () => localStorage.setItem('dbz_tabs', tabs))
   location.reload()
   return 'reload'
@@ -55,6 +56,10 @@ for (const [name, n, times] of [['10k', 10000, 5], ['100k', 100000, 3]]) {
 
 const visible = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent)
 const grid = () => visible('.flex-1.overflow-auto.outline-none')[0]
+const tab = visible('span').find((e) => e.textContent === 'smoke-sorgu')
+if (!tab) throw new Error('kaydedilmemiş sorgu geri gelmedi')
+tab.click()
+await sleep(1000)
 const limit = visible('select').find((s) => [...s.options].some((o) => o.value === '5000'))
 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(limit, '0')
 limit.dispatchEvent(new Event('change', { bubbles: true }))
