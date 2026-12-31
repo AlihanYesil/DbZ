@@ -128,8 +128,8 @@ internal static class Program
     private static async Task<object?> CloseAsync(bool pending)
     {
         if (!pending || await OnWindow(() => _window.ShowMessage("dbZ", Msg.T(
-                "Kaydedilmemiş değişiklik ya da açık işlem var. Kapatılırsa kaybolur. Yine de kapatılsın mı?",
-                "There are unsaved changes or an open transaction. They are lost if you close. Close anyway?"),
+                "Kaydedilmemiş sorgu, değişiklik ya da açık işlem var. Kapatılırsa kaybolur. Yine de kapatılsın mı?",
+                "There are unsaved queries, unsaved changes or an open transaction. They are lost if you close. Close anyway?"),
                 PhotinoDialogButtons.YesNo, PhotinoDialogIcon.Warning)) == PhotinoDialogResult.Yes)
             Close();
         return null;

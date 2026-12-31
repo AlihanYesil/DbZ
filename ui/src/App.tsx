@@ -65,7 +65,7 @@ import { TabMenu } from './components/TabMenu'
 import { databaseKey, OpenDatabase } from './lib/paletteSearch'
 import { SqlFile, sqlHandles, takeOpenedFiles } from './lib/sqlFile'
 import { OpenFileDialog } from './components/OpenFileDialog'
-import { hasUnsavedQuery, loadWorkspace, saveWorkspace } from './lib/workspace'
+import { forgetSavedTabs, hasUnsavedQuery, initialTabs } from './lib/workspace'
 import { ImportModal, ImportPreset } from './components/ImportModal'
 import type { TableMenuRequest } from './components/ExplorerSidebar'
 import { L, lang, saveLang } from './i18n'
@@ -90,15 +90,15 @@ export function App() {
   const [completionsMap, setCompletionsMap] = useState<Record<string, CompletionItem[]>>({})
   const [activeConnectionId, setActiveConnectionId] = useState<string | null>(null)
 
-  const [restored] = useState(loadWorkspace)
-  const [tabs, setTabs] = useState<WorkspaceTab[]>(restored.tabs)
-  const [activeTabId, setActiveTabId] = useState(restored.activeTabId)
+  const [restored] = useState(initialTabs)
+  const [tabs, setTabs] = useState<WorkspaceTab[]>(restored)
+  const [activeTabId, setActiveTabId] = useState('home')
   // geri getirilen sekmeler ancak seçilince yüklenir: açılışta her sunucuya bağlanılmaz
-  const sleeping = useRef(new Set(restored.tabs.filter((t) => t.kind !== 'home').map((t) => t.id)))
+  const sleeping = useRef(new Set(restored.filter((t) => t.kind !== 'home').map((t) => t.id)))
   const [closing, setClosing] = useState<{ ids: string[]; reasons: string[] } | null>(null)
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const draggedTab = useRef<string | null>(null)
-  useEffect(() => saveWorkspace(tabs, activeTabId), [tabs, activeTabId])
+  useEffect(forgetSavedTabs, [])
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [tableMenuRequest, setTableMenuRequest] = useState<TableMenuRequest | null>(null)
@@ -362,6 +362,9 @@ export function App() {
     setActiveTabId(tab.id)
     setActiveConnectionId(tab.connectionId)
   }, [])
+
+  // Sekmeler sonraki açılışa kalmaz: pencere kapanırken (MainForm, nativeHost) bu işarete bakılıp sorulur
+  const unsavedQueries = useMemo(() => tabs.some((t) => hasUnsavedQuery(t, savedQueries)), [tabs, savedQueries])
 
   /** Sekme kapanırsa kaybolacaklar */
   const lossesOf = (tab: WorkspaceTab) => {
@@ -684,6 +687,7 @@ export function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden" style={{ background: 'var(--bg-app)', color: 'var(--text)' }}>
+      {unsavedQueries && <span hidden data-pending-changes />}
       {/* Top App Toolbar */}
       <header
         className="h-[44px] flex items-center justify-between px-3 border-b shrink-0 gap-3 select-none"

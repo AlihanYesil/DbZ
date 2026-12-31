@@ -77,7 +77,7 @@ public sealed class MainForm : Form
             if (await Task.WhenAny(check, Task.Delay(2000)) == check) pending = await check == "true";
         }
         catch { }
-        if (pending && MessageBox.Show(this, Msg.T("Kaydedilmemiş değişiklik ya da açık işlem var. Kapatılırsa kaybolur.\n\nYine de kapatılsın mı?", "There are unsaved changes or an open transaction. They are lost if you close.\n\nClose anyway?"),
+        if (pending && MessageBox.Show(this, Msg.T("Kaydedilmemiş sorgu, değişiklik ya da açık işlem var. Kapatılırsa kaybolur.\n\nYine de kapatılsın mı?", "There are unsaved queries, unsaved changes or an open transaction. They are lost if you close.\n\nClose anyway?"),
                 "dbZ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
         {
             PendingInstaller = null; // kullanıcı kapatmaktan vazgeçti

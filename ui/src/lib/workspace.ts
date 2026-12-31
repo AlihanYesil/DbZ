@@ -1,28 +1,22 @@
-// Açık sekmeler bu bilgisayarda saklanır; uygulama yeniden açılınca geri gelir.
+// Uygulama her açılışta yalnızca Başlangıç sekmesiyle gelir; açık sekmeler saklanmaz.
 import { WorkspaceTab } from '../types/db'
 import { L } from '../i18n'
 
 const KEY = 'dbz_tabs'
 const HOME: WorkspaceTab = { id: 'home', kind: 'home', title: L('Başlangıç') }
 
-export function loadWorkspace(): { tabs: WorkspaceTab[]; activeTabId: string } {
+/** 1.0.0.10 ve öncesi sekmeleri saklıyordu: o kayıttaki kaydedilmemiş sorgular son bir kez getirilir. */
+export function initialTabs(): WorkspaceTab[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) || 'null') as { tabs: WorkspaceTab[]; activeTabId: string } | null
-    const tabs = (saved?.tabs ?? []).filter((t) => t && typeof t.id === 'string' && t.kind !== 'home' && t.kind !== 'debug')
-    if (tabs.length) return { tabs: [HOME, ...tabs], activeTabId: tabs.some((t) => t.id === saved!.activeTabId) ? saved!.activeTabId : 'home' }
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null') as { tabs: WorkspaceTab[] } | null
+    return [HOME, ...(saved?.tabs ?? []).filter((t) => t && typeof t.id === 'string' && hasUnsavedQuery(t, []))]
   } catch {
     // bozuk kayıt: boş başla
   }
-  return { tabs: [HOME], activeTabId: 'home' }
+  return [HOME]
 }
 
-export function saveWorkspace(tabs: WorkspaceTab[], activeTabId: string) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ tabs: tabs.filter((t) => t.kind !== 'home' && t.kind !== 'debug'), activeTabId }))
-  } catch {
-    // yer kalmadıysa saklanamaz
-  }
-}
+export const forgetSavedTabs = () => localStorage.removeItem(KEY)
 
 /** Sekme kapanınca geri getirilemeyecek sorgu metni var mı. */
 export function hasUnsavedQuery(tab: WorkspaceTab, saved: { sql: string }[]): boolean {
